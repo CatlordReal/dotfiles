@@ -1,10 +1,63 @@
 #!/usr/bin/env python3
 """Idempotent, private event publishing; no provider API key required."""
-import argparse,json,os,sys,time,uuid,urllib.request
+import argparse,json,os,sys,time,uuid,urllib.request,urllib.error,tempfile
 from pathlib import Path
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs): return None
+
+
+
+STALE_FINAL = 'Final completion predates or lacks timestamp for current activity'
+
+
+def archive_rejected(path, raw):
+ """Retain exact queued bytes under the same ID before removing the queue entry."""
+ archive=path.parent/'rejected'
+ archive.mkdir(mode=0o700,exist_ok=True)
+ os.chmod(archive,0o700)
+ target=archive/path.name
+ fd,temp=tempfile.mkstemp(prefix='.pending-',dir=archive)
+ try:
+  with os.fdopen(fd,'wb') as f:
+   f.write(raw);f.flush();os.fsync(f.fileno())
+  try:os.link(temp,target)
+  except FileExistsError:
+   if target.read_bytes()!=raw:raise ValueError('Rejected archive ID conflict')
+  os.chmod(target,0o600)
+  directory=os.open(archive,os.O_RDONLY)
+  try:os.fsync(directory)
+  finally:os.close(directory)
+  path.unlink()
+ finally:
+  os.unlink(temp)
+
+
+def deliver(path,config):
+ """Return delivered, rejected, not_applied, or pending without exposing payloads."""
+ try:
+  raw=path.read_bytes();event=json.loads(raw);endpoint=event.pop('_endpoint','events')
+  if endpoint not in ('events','status'):raise ValueError('Invalid queued endpoint')
+  payload=dict(event)
+  if endpoint=='status':payload.pop('id',None)
+  request=urllib.request.Request(config['url'].rstrip('/')+'/api/inbox/'+endpoint,data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+config['agentToken'],'Content-Type':'application/json'})
+  try:
+   with urllib.request.build_opener(NoRedirect()).open(request,timeout=10) as response:
+    if response.status!=200:raise ValueError('Rejected')
+    result=json.loads(response.read())
+  except urllib.error.HTTPError as exc:
+   if exc.code==400 and endpoint=='events' and event.get('kind')=='success' and event.get('lifecycle')=='done':
+    try:reason=json.loads(exc.read()).get('error')
+    except (ValueError,AttributeError):reason=None
+    if reason==STALE_FINAL:
+     archive_rejected(path,raw)
+     return 'rejected'
+   raise
+  if (endpoint=='status' or (event.get('kind')=='progress' and not event.get('report',False))) and result.get('accepted') is not True:return 'not_applied'
+  path.unlink()
+  return 'delivered'
+ except Exception:
+  return 'pending'
 
 
 def main():
@@ -45,18 +98,17 @@ def main():
   target=spool/(event['id']+'.json')
   with open(target,'x',opener=lambda path,flags:os.open(path,flags,0o600)) as f:json.dump(event,f)
  elif not args.flush: p.error('Provide a kind and summary or --flush')
- failures=0
+ counts={'delivered':0,'rejected':0,'not_applied':0,'pending':0}
+ current=None
  for path in sorted(spool.glob('*.json')):
-  try:
-   event=json.loads(path.read_text());endpoint=event.pop('_endpoint','events')
-   if endpoint not in ('events','status'):raise ValueError('Invalid queued endpoint')
-   payload=dict(event)
-   if endpoint=='status':payload.pop('id',None)
-   request=urllib.request.Request(config['url'].rstrip('/')+'/api/inbox/'+endpoint,data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+config['agentToken'],'Content-Type':'application/json'})
-   with urllib.request.build_opener(NoRedirect()).open(request,timeout=10) as response:
-    if response.status!=200:raise ValueError('Rejected')
-   path.unlink()
-  except Exception:failures+=1
- if failures:raise SystemExit(f'Inbox unavailable: {failures} event(s) queued privately; continue in original chat.')
- print('Inbox delivered'+(': '+event['id'] if args.kind else '')+'.')
+  result=deliver(path,config);counts[result]+=1
+  if args.kind and path==target:current=result
+ backlog=f"{counts['pending']} pending, {counts['not_applied']} not applied, {counts['rejected']} stale final(s) retained privately"
+ if args.kind:
+  if current!='delivered':
+   raise SystemExit(f'Inbox current operation {current or "pending"}; {backlog}; continue in original chat.')
+  print(f'Inbox delivered: {target.stem}. Backlog: {backlog}.')
+ elif counts['pending'] or counts['not_applied']:
+  raise SystemExit(f'Inbox flush incomplete: {backlog}; continue in original chat.')
+ else:print(f'Inbox flush complete: {counts["delivered"]} delivered; {backlog}.')
 if __name__=='__main__':main()
