@@ -21,9 +21,12 @@ Kinds:
 - `input`: yellow; a reply is required for a real unresolved dependency or confirmed human-facing approval.
 - `optional`: blue; a preference or helpful answer that does not prevent independent progress. State the default when useful.
 - `status`: current work for Live Activities and summaries only; never a message or notification.
+- `message`: a quiet retained message, including optional image attachments.
 - `progress --report`: purple; meaningful intermediate results retained in the conversation, silent unless progress notifications are enabled. Do not announce routine plans or manufacture periodic messages.
 
 Keep event headings and chat names descriptive. Use `--preview` for a short sentence or a few words (at most 60 characters) shown below the heading and in notifications; put full details in `--body`. Leave `--preview` off for legacy text behavior. For an `input` or `optional` request with a clear binary choice, use `--accept-decline` only when Accept and Decline are meaningful answers; otherwise use a text reply. These choices are ordinary user replies, never tool approvals.
+
+Attach up to three PNG, JPEG, GIF, or WebP files (maximum 3 MiB each) to a retained event using repeatable `--image PATH`, for example `publish.py message 'Preview' --body 'Current result' --image /absolute/path/preview.png`. Images are copied into the private retry spool, so retries do not depend on the original files. Status and ordinary progress do not retain messages and cannot accept images; use `progress --report` for a retained progress event.
 
 Only `input` and `optional` appear in the pending requests box. Do not label progress, task failures, or success as user requests. Never claim a tool needs human approval from a slow call, PermissionRequest hook, or missing activity; use authoritative host evidence. Inbox messages never approve tools or bypass permission checks.
 
