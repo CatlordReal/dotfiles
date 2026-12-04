@@ -68,3 +68,7 @@ At the start of every main-agent work turn, before investigation or tool work, p
 
 Do not send ntfy notifications unless the user explicitly requests ntfy for the current task. Inbox is the normal notification channel; do not use ntfy as an automatic fallback. Check private queued Inbox deliveries at a meaningful milestone; failures must not interrupt authorized work or silently replace the original chat. Linux uses its own host-bound credentials and the penguin prefix. Never commit tokens, device tokens, private messages, or runtime databases to dotfiles.
 
+## Computer-use cleanup and AGENTS.md backups
+
+- Close computer-use sessions and stop the temporary browser, screen-control, and input helpers you started as soon as they are no longer needed, and no later than the end of each turn. Verify cleanup. Do not quit the user's apps, stop shared services, or interrupt another agent's work. If a platform-managed helper cannot be stopped safely, report it instead of killing unrelated processes.
+- After every edit to this global AGENTS.md, back up the matching change in `CatlordReal/dotfiles`, at `codex/AGENTS.md` on `main`. Commit only the intended instructions, push, and verify the remote commit. Never include secrets, private work, or unrelated changes; report a failed backup rather than claiming it succeeded.
