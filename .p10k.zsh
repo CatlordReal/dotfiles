@@ -1712,6 +1712,13 @@ typeset -g POWERLEVEL9K_CONFIG_FILE=${${(%):-%x}:a}
 'builtin' 'unset' 'p10k_config_opts'
 
 # Shared prompt-face preference, also used by Neovim's :PromptFace.
+# Only the bundled SlateShell UART advertises the companion font.
+# Child shells in tmux can inherit the capability from their launcher.
+if [[ -z ${SLATE_PROMPT_FACE_GLYPHS:-} && $TTY == /dev/ttyAMA0 && -r /proc/cmdline ]]; then
+  IFS= read -r _prompt_face_boot_args < /proc/cmdline
+  [[ " $_prompt_face_boot_args " == *' slate.prompt_face_glyph=1 '* ]] && export SLATE_PROMPT_FACE_GLYPHS=1
+  unset _prompt_face_boot_args
+fi
 typeset -g _prompt_face_current=''
 typeset -gA _prompt_face_original
 for _prompt_face_state in OK ERROR; do
@@ -1735,16 +1742,17 @@ _prompt_face_read() {
 
 _prompt_face_sync() {
   _prompt_face_read
-  [[ "$REPLY" == "$_prompt_face_current" ]] && return 0
-  local value="$REPLY" key
+  local value="$REPLY" key face=':3'
+  [[ "${SLATE_PROMPT_FACE_GLYPHS:-}" == 1 ]] && face=$'\uEFFE\uEFFF'
+  [[ "$value:$face" == "$_prompt_face_current" ]] && return 0
   for key in ${(k)_prompt_face_original}; do
     if [[ "$value" == on ]]; then
-      typeset -g "$key=:3"
+      typeset -g "$key=$face"
     else
       typeset -g "$key=${_prompt_face_original[$key]}"
     fi
   done
-  _prompt_face_current="$value"
+  _prompt_face_current="$value:$face"
   (( ! $+functions[p10k] )) || p10k reload
 }
 

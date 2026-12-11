@@ -87,4 +87,8 @@ it excludes authentication, conversations, caches and machine-specific trust.
 
 ## Shell prompt face
 
-The Powerlevel10k prompt uses `:3` by default. Run `prompt-face on`, `prompt-face off`, `prompt-face toggle`, or `prompt-face status` in zsh. Neovim provides the same controls through `:PromptFace on`, `:PromptFace off`, `:PromptFace toggle`, and `:PromptFace status`. The setting is shared through `${XDG_STATE_HOME:-$HOME/.local/state}/prompt-face/state`; an open shell picks up changes at its next prompt.
+The Powerlevel10k prompt uses `:3` by default. In Neovim normal mode, press `Space` then `3` to toggle it. WhichKey shows **Toggle :3 prompt** under Space. Run `prompt-face on`, `prompt-face off`, `prompt-face toggle`, or `prompt-face status` in zsh. Neovim provides the same controls through `:PromptFace on`, `:PromptFace off`, `:PromptFace toggle`, and `:PromptFace status`. The setting is shared through `${XDG_STATE_HOME:-$HOME/.local/state}/prompt-face/state`; an open shell picks up changes at its next prompt.
+
+### Aligned prompt face in Kitty
+
+The original two-cell companion font is in [`kitty/slate-prompt-face`](kitty/slate-prompt-face). Install `SlatePromptFace-Regular.ttf` as a user font and include `slate-prompt-face/kitty-face.conf` from your Kitty configuration. Open a new Kitty tab after reloading its configuration. Only the two prompt glyphs use the companion. Other terminals keep ASCII `:3`. Set `SLATE_PROMPT_FACE_GLYPHS=ascii` to use ASCII in a supported terminal too. For tmux sessions shared between different terminal apps, use ASCII if any client lacks the companion font.

@@ -56,6 +56,10 @@ function M.setup()
         complete = function() return { "on", "off", "toggle", "status" } end,
         desc = "Set the shell prompt face",
     })
+
+    if vim.fn.maparg("<leader>3", "n") == "" then
+        vim.keymap.set("n", "<leader>3", "<Cmd>PromptFace toggle<CR>", { desc = "Toggle :3 prompt" })
+    end
 end
 
 return M
