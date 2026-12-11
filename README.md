@@ -84,3 +84,7 @@ Vim's default-magic escaped form, for example `:%s/a\{2}/X/g`.
 The [portable Codex bundle](codex/INSTALL.md) includes global instructions,
 custom skills, settings and a tool inventory. Review and merge it when installing;
 it excludes authentication, conversations, caches and machine-specific trust.
+
+## Shell prompt face
+
+The Powerlevel10k prompt uses `:3` by default. Run `prompt-face on`, `prompt-face off`, `prompt-face toggle`, or `prompt-face status` in zsh. Neovim provides the same controls through `:PromptFace on`, `:PromptFace off`, `:PromptFace toggle`, and `:PromptFace status`. The setting is shared through `${XDG_STATE_HOME:-$HOME/.local/state}/prompt-face/state`; an open shell picks up changes at its next prompt.

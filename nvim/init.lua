@@ -1,3 +1,5 @@
+require("prompt_face").setup()
+
 -- Set leader and general options
 vim.g.mapleader = " "
 vim.opt.termguicolors = true

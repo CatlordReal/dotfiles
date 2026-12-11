@@ -1710,3 +1710,69 @@ typeset -g POWERLEVEL9K_CONFIG_FILE=${${(%):-%x}:a}
 
 (( ${#p10k_config_opts} )) && setopt ${p10k_config_opts[@]}
 'builtin' 'unset' 'p10k_config_opts'
+
+# Shared prompt-face preference, also used by Neovim's :PromptFace.
+typeset -g _prompt_face_current=''
+typeset -gA _prompt_face_original
+for _prompt_face_state in OK ERROR; do
+  for _prompt_face_mode in VIINS VICMD VIVIS VIOWR; do
+    _prompt_face_key="POWERLEVEL9K_PROMPT_CHAR_${_prompt_face_state}_${_prompt_face_mode}_CONTENT_EXPANSION"
+    _prompt_face_original[$_prompt_face_key]="${(P)_prompt_face_key}"
+  done
+done
+unset _prompt_face_state _prompt_face_mode _prompt_face_key
+
+_prompt_face_file() {
+  REPLY="${XDG_STATE_HOME:-$HOME/.local/state}/prompt-face/state"
+}
+
+_prompt_face_read() {
+  _prompt_face_file
+  local value=''
+  [[ -r "$REPLY" ]] && IFS= read -r value < "$REPLY"
+  [[ "$value" == off ]] && REPLY=off || REPLY=on
+}
+
+_prompt_face_sync() {
+  _prompt_face_read
+  [[ "$REPLY" == "$_prompt_face_current" ]] && return 0
+  local value="$REPLY" key
+  for key in ${(k)_prompt_face_original}; do
+    if [[ "$value" == on ]]; then
+      typeset -g "$key=:3"
+    else
+      typeset -g "$key=${_prompt_face_original[$key]}"
+    fi
+  done
+  _prompt_face_current="$value"
+  (( ! $+functions[p10k] )) || p10k reload
+}
+
+prompt-face() {
+  local choice="${1:-status}" current temp
+  if (( $# > 1 )); then print -u2 'Usage: prompt-face on|off|toggle|status'; return 2; fi
+  _prompt_face_read; current="$REPLY"
+  case "$choice" in
+    status) print -r -- "$current"; return 0 ;;
+    toggle) [[ "$current" == on ]] && choice=off || choice=on ;;
+    on|off) ;;
+    *) print -u2 'Usage: prompt-face on|off|toggle|status'; return 2 ;;
+  esac
+  _prompt_face_file
+  local state_file="$REPLY"
+  mkdir -p -- "${state_file:h}" || return 1
+  temp="${state_file}.tmp.$$.$RANDOM"
+  if ! (umask 077; print -r -- "$choice" > "$temp") || ! mv -f -- "$temp" "$state_file"; then
+    rm -f -- "$temp"
+    print -u2 'Could not save prompt face preference'
+    return 1
+  fi
+  _prompt_face_sync
+  print -r -- "$choice"
+}
+
+# Run before Powerlevel10k's prompt hook, including after returning from Neovim.
+autoload -Uz add-zsh-hook
+add-zsh-hook -d precmd _prompt_face_sync 2>/dev/null
+precmd_functions=(_prompt_face_sync ${precmd_functions[@]})
+_prompt_face_sync
