@@ -91,4 +91,12 @@ The Powerlevel10k prompt uses `:3` by default. In Neovim normal mode, press `Spa
 
 ### Aligned prompt face in Kitty
 
-The original two-cell companion font is in [`kitty/slate-prompt-face`](kitty/slate-prompt-face). Install `SlatePromptFace-Regular.ttf` as a user font and include `slate-prompt-face/kitty-face.conf` from your Kitty configuration. Open a new Kitty tab after reloading its configuration. Only the two prompt glyphs use the companion. Other terminals keep ASCII `:3`. Set `SLATE_PROMPT_FACE_GLYPHS=ascii` to use ASCII in a supported terminal too. For tmux sessions shared between different terminal apps, use ASCII if any client lacks the companion font.
+The original two-cell companion font is in [`kitty/slate-prompt-face`](kitty/slate-prompt-face). Opt in on Linux or macOS with Python 3.8 or newer (independent of the Linux package installer):
+
+```sh
+python3 kitty/slate-prompt-face/install.py --dry-run
+python3 kitty/slate-prompt-face/install.py
+python3 tests/test-slate-prompt-face.py
+```
+
+The installer copies the bundled font into the user's font directory (`$XDG_DATA_HOME/fonts/SlatePromptFace`, defaulting to `~/.local/share/fonts/SlatePromptFace`, or `~/Library/Fonts` on macOS), and adds the companion include to Kitty's configuration (`$KITTY_CONFIG_DIRECTORY`, or `$XDG_CONFIG_HOME/kitty`, defaulting to `~/.config/kitty`). It preserves existing settings and leaves identical files untouched; conflicting assets and symlinked Kitty profiles are refused. For linked profiles, manually install `SlatePromptFace-Regular.ttf` as a user font and add `include slate-prompt-face/kitty-face.conf` before existing settings. To disable the feature, remove the include line (or set the ASCII override below). Open a new Kitty tab after reloading its configuration. Only the two prompt glyphs use the companion. Other terminals keep ASCII `:3`. Set `SLATE_PROMPT_FACE_GLYPHS=ascii` to use ASCII in a supported terminal too. For tmux sessions shared between different terminal apps, use ASCII if any client lacks the companion font.
