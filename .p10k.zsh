@@ -1737,16 +1737,19 @@ _prompt_face_read() {
   _prompt_face_file
   local value=''
   [[ -r "$REPLY" ]] && IFS= read -r value < "$REPLY"
-  [[ "$value" == off ]] && REPLY=off || REPLY=on
+  case "$value" in cat|off) REPLY="$value" ;; *) REPLY=on ;; esac
 }
 
 _prompt_face_sync() {
   _prompt_face_read
   local value="$REPLY" key face=':3'
   [[ "${SLATE_PROMPT_FACE_GLYPHS:-}" == 1 ]] && face=$'\uEFFE\uEFFF'
+  if [[ "$value" == cat ]]; then
+    if [[ "${SLATE_PROMPT_CAT_GLYPHS:-}" == 1 ]]; then face=$'\uEFFD'; else face='=^.^='; fi
+  fi
   [[ "$value:$face" == "$_prompt_face_current" ]] && return 0
   for key in ${(k)_prompt_face_original}; do
-    if [[ "$value" == on ]]; then
+    if [[ "$value" != off ]]; then
       typeset -g "$key=$face"
     else
       typeset -g "$key=${_prompt_face_original[$key]}"
@@ -1758,13 +1761,15 @@ _prompt_face_sync() {
 
 prompt-face() {
   local choice="${1:-status}" current temp
-  if (( $# > 1 )); then print -u2 'Usage: prompt-face on|off|toggle|status'; return 2; fi
+  if (( $# > 1 )); then print -u2 'Usage: prompt-face on|:3|cat|off|toggle|cycle|status'; return 2; fi
   _prompt_face_read; current="$REPLY"
   case "$choice" in
     status) print -r -- "$current"; return 0 ;;
-    toggle) [[ "$current" == on ]] && choice=off || choice=on ;;
-    on|off) ;;
-    *) print -u2 'Usage: prompt-face on|off|toggle|status'; return 2 ;;
+    toggle) [[ "$current" == off ]] && choice=on || choice=off ;;
+    cycle) [[ "$current" == on ]] && choice=cat || choice=on ;;
+    :3) choice=on ;;
+    on|cat|off) ;;
+    *) print -u2 'Usage: prompt-face on|:3|cat|off|toggle|cycle|status'; return 2 ;;
   esac
   _prompt_face_file
   local state_file="$REPLY"

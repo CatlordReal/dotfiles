@@ -1041,6 +1041,14 @@ end
 
 local function choose_catppuccin_flavour()
     local entries = {
+        { label = "Prompt", shortcut = "p", action = function()
+            open_color_theme_picker({
+                title = "Prompt style",
+                help = "j/k move, <CR> choose, 3 :3, c cat, o original, q close",
+                entries = require("prompt_face").choices(),
+            })
+        end },
+        { separator = true },
         {
             label = "Catppuccin rotation" .. (theme_rotation.enabled() and " (active)" or ""),
             shortcut = "r",

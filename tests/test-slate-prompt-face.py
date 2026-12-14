@@ -22,8 +22,8 @@ class InstallTests(unittest.TestCase):
         self.source.mkdir()
         (self.source / installer.FONT).write_bytes(b'test font fixture')
         (self.source / 'kitty-face.conf').write_bytes(
-            b'symbol_map U+EFFE-U+EFFF Slate Prompt Face\n'
-            b'narrow_symbols U+EFFE-U+EFFF 1\nenv SLATE_PROMPT_FACE_GLYPHS=1\n')
+            b'symbol_map U+EFFD-U+EFFF Slate Prompt Face\n'
+            b'narrow_symbols U+EFFD-U+EFFF 1\nenv SLATE_PROMPT_FACE_GLYPHS=1\nenv SLATE_PROMPT_CAT_GLYPHS=1\n')
         for mock in (patch.object(installer, 'SOURCE', self.source),
                      patch.object(installer.shutil, 'which', return_value=None)):
             mock.start()
