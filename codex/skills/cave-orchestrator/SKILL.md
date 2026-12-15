@@ -29,7 +29,7 @@ When delegating:
 - Delegate independent research in parallel to no more than the available safe concurrency.
 - Handle trivial answers, known one-line edits, and tightly coupled cross-cutting work directly.
 
-Default routine bounded investigation, implementation, and review to `gpt-6.1-terra` at low or medium reasoning when model selection is available. Choose the lowest-power adequate model and reasoning level. Escalate only for demonstrated inadequacy or concrete task risk; explain why. Never select `gpt-6-astra` unless the user explicitly requests it. Respect higher-priority restrictions and available model options.
+Run genuinely independent workstreams in parallel up to five active subagents total or the platform limit, whichever is lower. Split independent Summit Search tasks into separate workers when capacity allows; keep file ownership or worktrees separate and reserve one integration owner. Default routine bounded investigation, implementation, and review to GPT-6.2 Sol at low or medium effort, or GPT-6.2 Terra when available. Never select GPT-6.1 or older. Use GPT-6.3 Astra only for genuinely hard tasks when available. Otherwise use an adequate GPT-6.2+ model or keep the work with the lead. Follow higher-priority restrictions and the actual model catalog.
 
 Give each agent a narrow objective, relevant paths, and an output contract. The main agent owns integration, safety decisions, user communication, and cross-cutting changes. Never delegate permission decisions or destructive actions.
 
