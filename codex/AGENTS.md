@@ -8,9 +8,9 @@ The paths below are relative to `~/dev/projects`. If a Codex thread's old workin
 
 - `apps/`: `Boarded`, `DuskNotes`, `Patchbook`, `bootcade`, `celeste-classic-desktop`, `arc-reborn`, `THMNotes`, `thmnotes-tools-web`.
 - `hardware/`: `flipper-apps`, `msi-pound-hunter`, `corne-travel-latch`.
-- `tools/`: `condition-wait`, `scientific-audit-business`, `CelesteWallpaperPicker`, `CatlordSMP`.
+- `tools/`: `condition-wait`, `scientific-audit-business`, `CelesteWallpaperPicker`, `CatlordSMP`, `arc-local-guard`, `VectorTune`.
 
-Summit Search’s main checkout (`arc-search-reborn`), `summit-feedback-review`, and `sanbot` stay at their original top-level paths. The donor worktrees `summit-personal141` and `summit-public140` moved into `arc-search-reborn/donor-builds/`. Browser Relay patches moved from `~/dev/patches/browser-relay` to `~/dev/misc/browser-relay`; that separate compatibility link remains.
+Summit Search’s main checkout (`arc-search-reborn`) and `sanbot` stay at their original top-level paths. `summit-feedback-review` moved into `arc-search-reborn/review-worktrees/`. The donor worktrees `summit-personal141` and `summit-public140` moved into `arc-search-reborn/donor-builds/`. Browser Relay patches moved from `~/dev/patches/browser-relay` to `~/dev/misc/browser-relay`; that separate compatibility link remains.
 
 # Global working style
 
