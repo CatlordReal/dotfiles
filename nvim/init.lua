@@ -3664,6 +3664,10 @@ vim.api.nvim_create_autocmd({ "BufEnter", "LspAttach" }, {
 })
 
 local enabled_lsps = { "lua_ls", "clangd", "pyright", "html", "lemminx" }
+if vim.fn.executable("rust-analyzer") == 1 then
+    vim.lsp.config["rust_analyzer"] = { capabilities = cmp_caps }
+    table.insert(enabled_lsps, "rust_analyzer")
+end
 if vim.fn.executable("sourcekit-lsp") == 1 then
     table.insert(enabled_lsps, "sourcekit")
 elseif vim.fn.executable("xcrun") == 1 then
