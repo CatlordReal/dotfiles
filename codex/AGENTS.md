@@ -1,3 +1,8 @@
+## Default location for new projects
+
+- On StudioCat, when creating a brand-new project and the user has not specified a location, create it in `~/dev/projects/vibes/<project-name>`. Continue work on an existing project in its existing repository rather than creating a new copy. A user-specified location takes precedence.
+- For project organisation and recent path changes on StudioCat, read `~/dev/projects/AGENTS.md` when working in that workspace.
+
 # Global working style
 
 At task start, read the on-disk global `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` and applicable workspace instructions, then read `$HOME/.agents/skills/caveman/SKILL.md` and `${CODEX_HOME:-$HOME/.codex}/skills/cave-orchestrator/SKILL.md`. Apply both without waiting for a user reminder. A skill catalog, summary, or successful file-existence check does not count as reading its instructions. Re-read after compaction, handoff, or instruction changes.
