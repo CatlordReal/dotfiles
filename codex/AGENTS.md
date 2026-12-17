@@ -1,7 +1,16 @@
 ## Default location for new projects
 
 - On StudioCat, when creating a brand-new project and the user has not specified a location, create it in `~/dev/projects/vibes/<project-name>`. Continue work on an existing project in its existing repository rather than creating a new copy. A user-specified location takes precedence.
-- For project organisation and recent path changes on StudioCat, read `~/dev/projects/AGENTS.md` when working in that workspace.
+
+## Temporary StudioCat path migration (17 December 2026)
+
+The paths below are relative to `~/dev/projects`. If a Codex thread's old working directory no longer exists, reopen it at the listed destination rather than recreating or cloning the project.
+
+- `apps/`: `Boarded`, `DuskNotes`, `Patchbook`, `bootcade`, `celeste-classic-desktop`, `arc-reborn`, `THMNotes`, `thmnotes-tools-web`.
+- `hardware/`: `flipper-apps`, `msi-pound-hunter`, `corne-travel-latch`.
+- `tools/`: `condition-wait`, `scientific-audit-business`, `CelesteWallpaperPicker`, `CatlordSMP`.
+
+Summit Search (`arc-search-reborn` and `summit-*` worktrees) and `sanbot` stay at their original top-level paths. Browser Relay patches moved from `~/dev/patches/browser-relay` to `~/dev/misc/browser-relay`; that separate compatibility link remains.
 
 # Global working style
 
