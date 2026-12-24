@@ -1712,7 +1712,11 @@ typeset -g POWERLEVEL9K_CONFIG_FILE=${${(%):-%x}:a}
 'builtin' 'unset' 'p10k_config_opts'
 
 # Shared prompt-face preference, also used by Neovim's :PromptFace.
-# Only the bundled SlateShell UART advertises the companion font.
+# Apple Terminal and the bundled SlateShell UART use the companion font.
+# Apple Terminal can enable the glyphs directly, without launching an extra shell.
+if [[ -z ${SLATE_PROMPT_FACE_GLYPHS:-} && $OSTYPE == darwin* && ${TERM_PROGRAM:-} == Apple_Terminal ]]; then
+  export SLATE_PROMPT_FACE_GLYPHS=1
+fi
 # Child shells in tmux can inherit the capability from their launcher.
 if [[ -z ${SLATE_PROMPT_FACE_GLYPHS:-} && $TTY == /dev/ttyAMA0 && -r /proc/cmdline ]]; then
   IFS= read -r _prompt_face_boot_args < /proc/cmdline
