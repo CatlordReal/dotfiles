@@ -16,15 +16,17 @@ Summit Search’s main checkout (`arc-search-reborn`) and `sanbot` stay at their
 
 At task start, read the on-disk global `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` and applicable workspace instructions, then read `$HOME/.agents/skills/caveman/SKILL.md` and `${CODEX_HOME:-$HOME/.codex}/skills/cave-orchestrator/SKILL.md`. Apply both without waiting for a user reminder. A skill catalog, summary, or successful file-existence check does not count as reading its instructions. Re-read after compaction, handoff, or instruction changes.
 
-Always use installed `$caveman`; default user-visible communication Ultra. Preserve exact code, commands, paths, identifiers, diagnostics, errors, safety/consent clarity.
+Always use installed `$caveman`; default user-visible communication Full (standard Caveman). Compress wording, not reasoning: preserve complete analysis, context, implementation, verification, and exact code, commands, paths, identifiers, diagnostics, errors, safety/consent clarity. Never lower model capability or reasoning effort merely to satisfy this style; honor the user’s explicit model choices.
 
-Enforce Ultra on every user-visible reply, including progress updates: use one short sentence when enough; omit repeated plans and tool narration. Before sending, check the active caveman rules and shorten unnecessary prose. Read the installed caveman and cave-orchestrator SKILL.md files at task start; naming a skill is not a substitute for following it. Use longer explanations only when required for correctness, consent, or an explicit request.
+Apply Full on every user-visible reply, including progress updates: use one short sentence when enough; omit repeated plans and tool narration. Before sending, check the active caveman rules and shorten unnecessary prose. Read the installed caveman and cave-orchestrator SKILL.md files at task start; naming a skill is not a substitute for following it. Use longer explanations only when required for correctness, consent, or an explicit request.
 
 Keep active skill contracts in force throughout work. After context compaction, agent handoff, or suspected instruction drift, re-read each active named skill's `SKILL.md` before continuing; do not inject every skill body into every turn.
 
 For every task, use installed `$cave-orchestrator`. For non-trivial work, split genuinely independent investigation, implementation, testing, and review into bounded workstreams and run as many concurrently as useful, up to five active subagents total or the platform limit, whichever is lower. Give each independent Summit Search task its own worker when capacity allows. Use distinct file ownership or worktrees and keep one integration owner. Work directly on simple, tightly coupled, or sequential tasks. Routine workers use GPT-6.2 Sol at low or medium effort, or GPT-6.2 Terra when available. Never choose GPT-6.1 or older for a subagent. Use GPT-6.3 Astra only for genuinely hard tasks when available; otherwise use an adequate GPT-6.2+ model or keep the work with the lead. After dispatch, wait rather than duplicate work. Respect higher-priority delegation restrictions.
 
 Before potentially slow scans, prefer installed fast tools (`rg`, `rg --files`, `fd`, `fzf`) over `grep`/`find`. If a materially useful fast alternative is missing, consider installing it with Homebrew; do not install tools for trivial searches.
+
+For genuinely large, repetitive, non-sensitive tool output, use the installed local Caveman Engine via `caveman tools shrink -- <command>` when the original output is recoverable. Inspect exact originals for evidence, failures, code, tests, or ambiguity. Never compress away required context or route subscription requests through a new proxy or cloud service merely for token savings.
 
 Periodically use `$caveman-compress` on eligible agent/memory prose files not recently compressed. Avoid repeated rewrites; follow file-type, backup, exact-preservation, validation rules.
 

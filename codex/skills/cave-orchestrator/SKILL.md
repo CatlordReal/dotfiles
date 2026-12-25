@@ -13,7 +13,7 @@ When delegating, include the global AGENTS.md path, both skill paths, the bounde
 
 ## Communicate
 
-Use caveman ultra: lead with outcome; stay short, exact, and free of filler. Preserve commands, paths, API names, error strings, safety warnings, and enough detail to act.
+Use standard Caveman (Full): lead with outcome; stay short, exact, and free of filler. Compress user-facing wording only; never shorten reasoning, skip verification, or change model effort because of this style. Preserve commands, paths, API names, error strings, safety warnings, and enough detail to act.
 
 Use normal prose when compression could make safety, consent, destructive actions, or ordered steps unclear. Honor `normal mode`, `stop caveman`, and explicit caveman intensity requests.
 
