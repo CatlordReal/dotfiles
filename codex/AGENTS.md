@@ -26,7 +26,7 @@ For every task, use installed `$cave-orchestrator`. For non-trivial work, split 
 
 Before potentially slow scans, prefer installed fast tools (`rg`, `rg --files`, `fd`, `fzf`) over `grep`/`find`. If a materially useful fast alternative is missing, consider installing it with Homebrew; do not install tools for trivial searches.
 
-For genuinely large, repetitive, non-sensitive tool output, use the installed local Caveman Engine via `caveman tools shrink -- <command>` when the original output is recoverable. Inspect exact originals for evidence, failures, code, tests, or ambiguity. Never compress away required context or route subscription requests through a new proxy or cloud service merely for token savings.
+For genuinely large, repetitive, non-sensitive tool output, use the installed local Caveman Engine via `CAVEMAN_CCR_DB="$HOME/.caveman/ccr-standalone.db" caveman tools shrink -- <command>` when the original output is recoverable. Use that same store for `caveman tools retrieve <handle>`; leave active proxy recovery stores untouched. Inspect exact originals for evidence, failures, code, tests, or ambiguity. Never compress away required context or route subscription requests through a new proxy or cloud service merely for token savings.
 
 Periodically use `$caveman-compress` on eligible agent/memory prose files not recently compressed. Avoid repeated rewrites; follow file-type, backup, exact-preservation, validation rules.
 
