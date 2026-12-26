@@ -1751,7 +1751,14 @@ _prompt_face_sync() {
   [[ "$value:$face" == "$_prompt_face_current" ]] && return 0
   for key in ${(k)_prompt_face_original}; do
     if [[ "$value" == on ]]; then
-      typeset -g "$key=$face"
+      # Apple Terminal's compact history should keep the native symbol.
+      # Powerlevel10k sets P9K_PROMPT=transient when it accepts the line.
+      if [[ $OSTYPE == darwin* && ${TERM_PROGRAM:-} == Apple_Terminal ]]; then
+        local native="${_prompt_face_original[$key]}"
+        typeset -g "$key=\${\${(M)P9K_PROMPT:#transient}:+$native}\${\${P9K_PROMPT:#transient}:+$face}"
+      else
+        typeset -g "$key=$face"
+      fi
     else
       typeset -g "$key=${_prompt_face_original[$key]}"
     fi
