@@ -1710,3 +1710,88 @@ typeset -g POWERLEVEL9K_CONFIG_FILE=${${(%):-%x}:a}
 
 (( ${#p10k_config_opts} )) && setopt ${p10k_config_opts[@]}
 'builtin' 'unset' 'p10k_config_opts'
+
+# Shared prompt-face preference, also used by Neovim's :PromptFace.
+# Apple Terminal and the bundled SlateShell UART use the companion font.
+# Apple Terminal can enable the glyphs directly, without launching an extra shell.
+if [[ -z ${SLATE_PROMPT_FACE_GLYPHS:-} && $OSTYPE == darwin* && ${TERM_PROGRAM:-} == Apple_Terminal ]]; then
+  export SLATE_PROMPT_FACE_GLYPHS=1
+fi
+# Child shells in tmux can inherit the capability from their launcher.
+if [[ -z ${SLATE_PROMPT_FACE_GLYPHS:-} && $TTY == /dev/ttyAMA0 && -r /proc/cmdline ]]; then
+  IFS= read -r _prompt_face_boot_args < /proc/cmdline
+  [[ " $_prompt_face_boot_args " == *' slate.prompt_face_glyph=1 '* ]] && export SLATE_PROMPT_FACE_GLYPHS=1
+  unset _prompt_face_boot_args
+fi
+typeset -g _prompt_face_current=''
+typeset -gA _prompt_face_original
+for _prompt_face_state in OK ERROR; do
+  for _prompt_face_mode in VIINS VICMD VIVIS VIOWR; do
+    _prompt_face_key="POWERLEVEL9K_PROMPT_CHAR_${_prompt_face_state}_${_prompt_face_mode}_CONTENT_EXPANSION"
+    _prompt_face_original[$_prompt_face_key]="${(P)_prompt_face_key}"
+  done
+done
+unset _prompt_face_state _prompt_face_mode _prompt_face_key
+
+_prompt_face_file() {
+  REPLY="${XDG_STATE_HOME:-$HOME/.local/state}/prompt-face/state"
+}
+
+_prompt_face_read() {
+  _prompt_face_file
+  local value=''
+  [[ -r "$REPLY" ]] && IFS= read -r value < "$REPLY"
+  [[ "$value" == off ]] && REPLY=off || REPLY=on
+}
+
+_prompt_face_sync() {
+  _prompt_face_read
+  local value="$REPLY" key face=':3'
+  [[ "${SLATE_PROMPT_FACE_GLYPHS:-}" == 1 ]] && face=$'\uEFFE\uEFFF'
+  [[ "$value:$face" == "$_prompt_face_current" ]] && return 0
+  for key in ${(k)_prompt_face_original}; do
+    if [[ "$value" == on ]]; then
+      # Apple Terminal's compact history should keep the native symbol.
+      # Powerlevel10k sets P9K_PROMPT=transient when it accepts the line.
+      if [[ $OSTYPE == darwin* && ${TERM_PROGRAM:-} == Apple_Terminal ]]; then
+        local native="${_prompt_face_original[$key]}"
+        typeset -g "$key=\${\${(M)P9K_PROMPT:#transient}:+$native}\${\${P9K_PROMPT:#transient}:+$face}"
+      else
+        typeset -g "$key=$face"
+      fi
+    else
+      typeset -g "$key=${_prompt_face_original[$key]}"
+    fi
+  done
+  _prompt_face_current="$value:$face"
+  (( ! $+functions[p10k] )) || p10k reload
+}
+
+prompt-face() {
+  local choice="${1:-status}" current temp
+  if (( $# > 1 )); then print -u2 'Usage: prompt-face on|off|toggle|status'; return 2; fi
+  _prompt_face_read; current="$REPLY"
+  case "$choice" in
+    status) print -r -- "$current"; return 0 ;;
+    toggle) [[ "$current" == on ]] && choice=off || choice=on ;;
+    on|off) ;;
+    *) print -u2 'Usage: prompt-face on|off|toggle|status'; return 2 ;;
+  esac
+  _prompt_face_file
+  local state_file="$REPLY"
+  mkdir -p -- "${state_file:h}" || return 1
+  temp="${state_file}.tmp.$$.$RANDOM"
+  if ! (umask 077; print -r -- "$choice" > "$temp") || ! mv -f -- "$temp" "$state_file"; then
+    rm -f -- "$temp"
+    print -u2 'Could not save prompt face preference'
+    return 1
+  fi
+  _prompt_face_sync
+  print -r -- "$choice"
+}
+
+# Run before Powerlevel10k's prompt hook, including after returning from Neovim.
+autoload -Uz add-zsh-hook
+add-zsh-hook -d precmd _prompt_face_sync 2>/dev/null
+precmd_functions=(_prompt_face_sync ${precmd_functions[@]})
+_prompt_face_sync
