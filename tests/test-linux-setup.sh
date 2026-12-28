@@ -185,7 +185,24 @@ test_macos_uses_treesitter_cli_formula() {
     if grep -Fq 'rust tree-sitter"' "$ROOT/nvim/setup.sh"; then fail 'macOS setup installs tree-sitter library formula'; fi
 }
 
+
+test_prompt_face_font() {
+    local home before after
+    home="$(new_home prompt-face)"
+    run_setup "$home" --components kitty --dry-run
+    assert_missing "$home/data/fonts/SlatePromptFace/SlatePromptFace-Regular.ttf"
+    run_setup "$home" --components kitty
+    cmp -s "$ROOT/kitty/slate-prompt-face/SlatePromptFace-Regular.ttf" "$home/data/fonts/SlatePromptFace/SlatePromptFace-Regular.ttf" || fail 'bundled prompt font not installed'
+    assert_contains "$home/config/kitty/kitty.conf" 'include slate-prompt-face/kitty-face.conf'
+    assert_exists "$home/config/kitty/slate-prompt-face/kitty-face.conf"
+    before="$(cksum "$home/data/fonts/SlatePromptFace/SlatePromptFace-Regular.ttf")"
+    run_setup "$home" --components kitty
+    after="$(cksum "$home/data/fonts/SlatePromptFace/SlatePromptFace-Regular.ttf")"
+    [[ "$before" == "$after" ]] || fail 'second run changed prompt font'
+}
+
 test_clean_install_all_mappings
+test_prompt_face_font
 test_existing_skip_and_backup
 test_p10k_existing_skip_and_backup
 test_copy_and_register_themes
