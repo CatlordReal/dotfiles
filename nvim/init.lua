@@ -587,6 +587,24 @@ local function sync_kitty_theme(theme_id, opts)
         return true
     end
 
+    -- Hyprlust has its own Kitty configuration and palette coordinator.
+    -- Do not send its Kitty windows the ordinary KDE/macOS remote-control palette.
+    local hyprlust_config = vim.fn.expand("~/.config/hyprlust")
+    if spec.catppuccin and vim.env.HYPRLAND_INSTANCE_SIGNATURE
+        and vim.env.KITTY_CONFIG_DIRECTORY == hyprlust_config
+        and vim.env.HYPRLUST_THEME_IMPORT ~= "1"
+        and vim.fn.executable("hyprlust-theme") == 1 then
+        if opts.reload == false then
+            return true
+        end
+        local output = vim.fn.system({ "hyprlust-theme", "from-nvim", spec.id, "--quiet" })
+        if vim.v.shell_error ~= 0 then
+            local message = vim.trim(output or "")
+            return false, message ~= "" and message or "Hyprlust theme sync failed"
+        end
+        return true
+    end
+
     if not spec.kitty then
         if opts.reload == false then
             return true
@@ -2486,6 +2504,15 @@ require("lazy").setup({
                 local path = entry.path or entry.filename or (type(entry.value) == "string" and entry.value)
                 if path then
                     vim.cmd("tabnew " .. vim.fn.fnameescape(path))
+                    -- Search entries carry a 1-based line and byte column.
+                    local row = tonumber(entry.lnum or entry.row)
+                    if row and row > 0 then
+                        row = math.min(row, vim.api.nvim_buf_line_count(0))
+                        local line = vim.api.nvim_buf_get_lines(0, row - 1, row, false)[1] or ""
+                        local col = math.max(0, (tonumber(entry.col) or 1) - 1)
+                        vim.api.nvim_win_set_cursor(0, { row, math.min(col, #line) })
+                        vim.cmd("normal! zv")
+                    end
                 else
                     vim.notify("No file path for this entry", vim.log.levels.WARN)
                 end
