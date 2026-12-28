@@ -386,6 +386,47 @@ install_jetbrains_nerd_font() {
     safe_remove "$archive" "${archive%/*}"
 }
 
+
+# Kitty's prompt-only private-use glyphs are bundled in this repository.
+# This is a local config asset, so install it even with --no-packages.
+install_slate_prompt_face_font() {
+    contains_component kitty || return 0
+    local source="$SCRIPT_DIR/kitty/slate-prompt-face/SlatePromptFace-Regular.ttf"
+    local font_root="$XDG_DATA_HOME_VALUE/fonts"
+    local font_dir="$font_root/SlatePromptFace"
+    local target="$font_dir/SlatePromptFace-Regular.ttf"
+    [[ -f "$source" ]] || die "missing bundled Slate Prompt Face font"
+    path_within "$target" "$XDG_DATA_HOME_VALUE" || die "unsafe prompt font target: $target"
+    if [[ -L "$font_root" || -L "$font_dir" || -L "$target" ]]; then
+        warn "prompt font path is a symlink; leaving it unchanged: $target"
+        return 0
+    fi
+    if [[ -e "$target" ]]; then
+        if cmp -s -- "$source" "$target"; then
+            log "Slate Prompt Face already installed"
+        else
+            warn "existing Slate Prompt Face differs; leaving it unchanged: $target"
+        fi
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        log "Would install bundled Slate Prompt Face into $target"
+        return 0
+    fi
+    run mkdir -p -- "$font_root"
+    if [[ ! -d "$font_dir" ]]; then
+        run mkdir -- "$font_dir"
+        CREATED_ARTIFACTS+=("$font_dir")
+    fi
+    CREATED_ARTIFACTS+=("$target")
+    run install -m 0644 -- "$source" "$target"
+    if command -v fc-cache >/dev/null 2>&1; then
+        run fc-cache -f "$font_dir"
+    else
+        warn "fontconfig unavailable; refresh the font cache after installing it"
+    fi
+}
+
 install_packages() {
     local package missing=0
     local -a available=()
@@ -459,6 +500,7 @@ main() {
     [[ "$THEME_MODE" == copy ]] && copy_theme_roots
     local component
     for component in "${COMPONENTS[@]}"; do install_component "$component"; done
+    install_slate_prompt_face_font
     [[ -n "$THEME_MODE" ]] && write_theme_manifest
     bootstrap_neovim
     COMMITTED=1
