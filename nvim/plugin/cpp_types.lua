@@ -118,11 +118,21 @@ local function include_pos(f)
   end
   return pos
 end
+-- A feature-conditional include does not satisfy an unconditional use.
+local function unconditional_includes(f)
+  local includes={}
+  for n in (f.guard or f.root):iter_children() do
+    if n:type()=='preproc_include' then
+      local p=field(n,'path'); if p then includes[#includes+1]=text(p,f.s) end
+    end
+  end
+  return includes
+end
 local function insert_include(f,target)
   local line='#include "'..rel(f.path,target)..'"'
-  for _,l in ipairs(vim.split(f.s,'\n',{plain=true})) do if l:match('^%s*#%s*include%s+"([^"]+)"') then
-    local inc=l:match('^%s*#%s*include%s+"([^"]+)"'); if vim.fs.normalize(vim.fs.dirname(f.path)..'/'..inc)==target then return nil end
-  end end
+  for _,p in ipairs(unconditional_includes(f)) do
+    local inc=p:match('^"([^"]+)"$'); if inc and vim.fs.normalize(vim.fs.dirname(f.path)..'/'..inc)==target then return nil end
+  end
   local p=include_pos(f); if p>0 and f.s:sub(p,p)~='\n' then line='\n'..line end
   return {p,p,line..'\n'}
 end
@@ -190,7 +200,7 @@ function M.plan(root,names)
     for p,e in pairs(edits) do before[p]=fs[p].s; after[p]=apply_edits(before[p],e) end
     local f=fs[target]; local old=f and f.s or ''; local body=old
     if #decls>0 then
-      local inc={}; for _,h in ipairs(vim.fn.sort(vim.tbl_keys(std))) do if not old:find('#include <'..h..'>',1,true) then inc[#inc+1]='#include <'..h..'>' end end
+      local inc={}; for _,h in ipairs(vim.fn.sort(vim.tbl_keys(std))) do if not f or not vim.tbl_contains(unconditional_includes(f), '<'..h..'>') then inc[#inc+1]='#include <'..h..'>' end end
       local append='\n'..table.concat(decls,'\n\n')..'\n'; if not f then body='#pragma once\n'..(#inc>0 and '\n'..table.concat(inc,'\n')..'\n' or '')..append
       else
         local pos=body_insert(f); local top=include_pos(f); local he={}
