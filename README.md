@@ -13,7 +13,9 @@ cd dotfiles
 ./linux-setup.sh
 ```
 
-Default components: Neovim, Kitty, Alacritty, btop, Lazygit, Yazi, Zsh, tmux, Powerlevel10k configuration, Starship, and Espanso. Optional packages unavailable in configured APT repositories are reported and skipped; their configuration is still installed.
+Default components: Neovim, Kitty, Alacritty, CAVA, btop, Lazygit, Yazi, Zsh, tmux, Powerlevel10k configuration, Starship, and Espanso. Optional packages unavailable in configured APT repositories are reported and skipped; their configuration is still installed.
+
+CAVA uses the default playback output (not the microphone) with a Catppuccin gradient. Install only its config with `./linux-setup.sh --components cava`. Hyprlust-specific desktop palette coordination is managed separately in the Hyprlust source overlay.
 
 ## Existing dotfiles
 
