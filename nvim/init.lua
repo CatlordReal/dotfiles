@@ -3101,6 +3101,10 @@ vim.schedule(function()
         reload_kitty = false,
     })
     theme_rotation.setup(apply_color_theme)
+    require("hyprlust_theme_sync").setup(apply_color_theme, {
+        accept = function(id) return get_color_theme_spec(id) ~= nil end,
+        on_external = theme_rotation.stop,
+    })
 end)
 
 -- LSP and diagnostics configuration
