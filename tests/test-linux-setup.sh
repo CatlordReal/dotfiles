@@ -26,8 +26,10 @@ test_clean_install_all_mappings() {
     local home component target
     home="$(new_home clean)"
     run_setup "$home"
-    for component in nvim kitty alacritty btop lazygit yazi espanso; do assert_exists "$home/config/$component"; done
+    for component in nvim kitty alacritty cava btop lazygit yazi espanso; do assert_exists "$home/config/$component"; done
     assert_exists "$home/.zshrc"; assert_exists "$home/.tmux.conf"; assert_exists "$home/.p10k.zsh"; assert_exists "$home/config/starship.toml"
+    assert_exists "$home/config/cava/config"
+    cmp -s "$ROOT/cava/config" "$home/config/cava/config" || fail 'CAVA configuration differs'
     [[ -f "$home/config/nvim/init.lua" ]] || fail 'nvim init.lua not installed'
     cmp -s "$ROOT/zshrc" "$home/.zshrc" || fail 'installed zsh config does not match root zshrc'
     cmp -s "$ROOT/.p10k.zsh" "$home/.p10k.zsh" || fail 'installed p10k config does not match root .p10k.zsh'
