@@ -1,5 +1,6 @@
 -- Set leader and general options
 vim.g.mapleader = " "
+require("prompt_face").setup()
 vim.opt.termguicolors = true
 vim.opt.number = true
 vim.opt.relativenumber = true
@@ -1198,6 +1199,15 @@ require("lazy").setup({
                 local path = entry.path or entry.filename or (type(entry.value) == "string" and entry.value)
                 if path then
                     vim.cmd("tabnew " .. vim.fn.fnameescape(path))
+                    -- Search entries carry a 1-based line and byte column.
+                    local row = tonumber(entry.lnum or entry.row)
+                    if row and row > 0 then
+                        row = math.min(row, vim.api.nvim_buf_line_count(0))
+                        local line = vim.api.nvim_buf_get_lines(0, row - 1, row, false)[1] or ""
+                        local col = math.max(0, (tonumber(entry.col) or 1) - 1)
+                        vim.api.nvim_win_set_cursor(0, { row, math.min(col, #line) })
+                        vim.cmd("normal! zv")
+                    end
                 else
                     vim.notify("No file path for this entry", vim.log.levels.WARN)
                 end
