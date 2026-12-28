@@ -8,7 +8,7 @@ if (( BASH_VERSINFO[0] < 4 )); then
 fi
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-readonly DEFAULT_COMPONENTS=(nvim kitty alacritty btop lazygit yazi zsh tmux p10k starship espanso)
+readonly DEFAULT_COMPONENTS=(nvim kitty alacritty cava btop lazygit yazi zsh tmux p10k starship espanso)
 readonly JETBRAINS_NERD_FONT_URL="https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.0/JetBrainsMono.tar.xz"
 readonly JETBRAINS_NERD_FONT_SHA256="0227b220360a6f819b9ead92343e8112b34733054782561af50cfba1e8afab63"
 readonly MIN_NVIM_VERSION="0.12.0"
@@ -124,7 +124,7 @@ parse_args() {
                 list="$2"; IFS=',' read -r -a COMPONENTS <<<"$list"
                 for item in "${COMPONENTS[@]}"; do
                     [[ -n "$item" ]] || die "empty component in --components"
-                    case "$item" in nvim|kitty|alacritty|btop|lazygit|yazi|zsh|tmux|p10k|starship|espanso) ;; *) die "unknown component: $item";; esac
+                    case "$item" in nvim|kitty|alacritty|cava|btop|lazygit|yazi|zsh|tmux|p10k|starship|espanso) ;; *) die "unknown component: $item";; esac
                 done
                 shift 2
                 continue
@@ -148,7 +148,7 @@ parse_args() {
 target_for() {
     local component="$1"
     case "$component" in
-        nvim|kitty|alacritty|btop|lazygit|yazi|espanso) printf '%s/%s\n' "$XDG_CONFIG_HOME_VALUE" "$component" ;;
+        nvim|kitty|alacritty|cava|btop|lazygit|yazi|espanso) printf '%s/%s\n' "$XDG_CONFIG_HOME_VALUE" "$component" ;;
         zsh) printf '%s/.zshrc\n' "$HOME" ;;
         tmux) printf '%s/.tmux.conf\n' "$HOME" ;;
         p10k) printf '%s/.p10k.zsh\n' "$HOME" ;;
@@ -337,6 +337,7 @@ select_component_packages() {
                 add_package "$component" yes
                 for package in ca-certificates curl xz-utils fontconfig tar; do add_package "$package" yes; done
                 ;;
+            cava) add_package cava no ;;
             btop) add_package btop yes ;;
             lazygit|yazi|starship|espanso) add_package "$component" no ;;
             zsh) for package in zsh fzf zoxide; do add_package "$package" yes; done; add_package eza no ;;
