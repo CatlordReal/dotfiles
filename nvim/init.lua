@@ -5373,3 +5373,6 @@ vim.api.nvim_create_autocmd("VimEnter", {
 vim.keymap.set("n", "<leader>bi", "<Cmd>BufferLineTogglePin<CR>", { desc = "Pin/Unpin Buffer" })
 vim.keymap.set("n", "<leader>be", "<Cmd>BufferLinePick<CR>", { desc = "Pick Buffer (Jump)" })
 vim.keymap.set("n", "<leader>bC", pick_close_buffer, { desc = "Pick Buffer to Close" })
+
+-- Buffer order and rename-aware file buffers.
+require("buffer_tools").setup()
