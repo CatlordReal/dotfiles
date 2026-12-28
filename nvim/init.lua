@@ -2967,7 +2967,7 @@ require("lazy").setup({
         "kevinhwang91/nvim-ufo",
         dependencies = { "kevinhwang91/promise-async" },
         config = function()
-            require("ufo").setup()
+            require("ufo").setup({ provider_selector = require("merged_folds").select })
             vim.o.foldcolumn = "1"
             vim.o.foldlevel = 99
             vim.o.foldlevelstart = 99
