@@ -2612,6 +2612,24 @@ require("lazy").setup({
     {
         "folke/which-key.nvim",
         config = function()
+            -- The expression register is useful even before it has a value.
+            -- Keep it visible without remapping the native calculator commands.
+            local register_picker = require("which-key.plugins.registers")
+            if not register_picker.catlord_expression_visible then
+                local expand_registers = register_picker.expand
+                register_picker.expand = function()
+                    local items = expand_registers()
+                    for _, item in ipairs(items) do
+                        if item.key == "=" then
+                            item.desc = "Calculator (expression register)"
+                            return items
+                        end
+                    end
+                    table.insert(items, { key = "=", desc = "Calculator (expression register)", value = "Evaluate an expression" })
+                    return items
+                end
+                register_picker.catlord_expression_visible = true
+            end
             require("which-key").setup({
                 preset = "helix",
                 win = {
