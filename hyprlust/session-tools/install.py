@@ -4,25 +4,27 @@ import argparse, os, shutil, subprocess, tempfile, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
-PATCHES={'.local/bin/hyprlust-theme':'hyprlust-theme.patch','.local/bin/amtui':'amtui.patch','.config/hypr/hyprland.lua':'hyprland.lua.patch'}
+PATCHES={'.local/bin/hyprlust-theme':('hyprlust-theme.patch','hyprlust-theme-latte-migration.patch'),'.local/bin/hyprlust-cursor':'hyprlust-cursor.patch','.local/bin/amtui':'amtui.patch','.config/hypr/hyprland.lua':'hyprland.lua.patch'}
 FILES={'.local/bin/hyprlust-chatgpt':('bin/hyprlust-chatgpt',0o755),'.local/bin/hyprlust-desktop-sessions':('bin/hyprlust-desktop-sessions',0o755),'.local/share/applications/desktop-sessions.desktop':('desktop-sessions.desktop',0o644),'.local/share/color-schemes/CatppuccinLatteLavender.colors':('plasma/CatppuccinLatteLavender.colors',0o644)}
 
-def patched(target,delta):
+def patched(target,deltas):
     if target.is_symlink() or not target.is_file():raise RuntimeError(f'Expected existing regular file: {target}')
     with tempfile.TemporaryDirectory() as t:
-        copy=Path(t)/'input';shutil.copyfile(target,copy);data=delta.read_bytes()
+        copy=Path(t)/'input'
         args=['patch','--batch','--fuzz=0','--no-backup-if-mismatch']
-        r=subprocess.run(args+['--forward',str(copy)],input=data,capture_output=True)
-        if r.returncode==0:return copy.read_bytes()
-        shutil.copyfile(target,copy)
-        r=subprocess.run(args+['--reverse','--dry-run',str(copy)],input=data,capture_output=True)
-        if r.returncode==0:return target.read_bytes()
+        for delta in deltas:
+            shutil.copyfile(target,copy);data=delta.read_bytes()
+            r=subprocess.run(args+['--forward',str(copy)],input=data,capture_output=True)
+            if r.returncode==0:return copy.read_bytes()
+            shutil.copyfile(target,copy)
+            r=subprocess.run(args+['--reverse','--dry-run',str(copy)],input=data,capture_output=True)
+            if r.returncode==0:return target.read_bytes()
         raise RuntimeError(f'Local changes diverge from patch: {target}; merge manually')
 
 def prepare(home):
     changes=[]
     for rel,name in PATCHES.items():
-        target=home/rel;content=patched(target,ROOT/'patches'/name)
+        target=home/rel;names=(name,) if isinstance(name,str) else name;content=patched(target,[ROOT/'patches'/n for n in names])
         if target.read_bytes()!=content:changes.append((target,content,target.stat().st_mode & 0o777))
     for rel,(src,mode) in FILES.items():
         target=home/rel;content=(ROOT/src).read_bytes()

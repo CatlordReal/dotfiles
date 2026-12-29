@@ -1,0 +1,45 @@
+--- a/.local/bin/hyprlust-theme
++++ b/.local/bin/hyprlust-theme
+@@ -83,14 +83,29 @@
+     if not r or r.returncode:raise ValueError('Neovim could not generate theme '+id)
+     p=palette_from_kitty(id,p['label'],(CONFIG/'kitty/current-theme.conf').read_text())
+  p=p.copy();p['source']='nvim' if from_nvim else os.environ.get('HYPRLUST_THEME_SOURCE','desktop');p['wallpaper']=str(DATA/'wallpapers'/Path(p['wallpaper']).name);p['updated']=time.time_ns()
+- # Wallpaper choice survives palette changes and session restarts.
++ # Preserve custom wallpapers. The bundled Catppuccin families have
++ # matching default/rings/waves variants; follow the palette for those only.
+  saved_wallpaper=STATE/'wallpaper'
+- if saved_wallpaper.exists() and Path(saved_wallpaper.read_text().strip()).is_file():p['wallpaper']=saved_wallpaper.read_text().strip()
++ if saved_wallpaper.exists():
++  saved=Path(saved_wallpaper.read_text().strip())
++  if saved.is_file():
++   p['wallpaper']=str(saved)
++   current_stock=re.fullmatch(r'catppuccin-(latte|frappe|macchiato|mocha)(-rings|-waves)?\.png',saved.name)
++   next_stock=re.fullmatch(r'catppuccin-(latte|frappe|macchiato|mocha)',id)
++   if current_stock and next_stock and saved.resolve().parent==(DATA/'wallpapers').resolve():
++    matching=DATA/'wallpapers'/f'{id}{current_stock.group(2) or ""}.png'
++    if matching.is_file():
++     p['wallpaper']=str(matching)
++     if saved.resolve()!=matching.resolve():write(saved_wallpaper,str(matching)+'\n')
+  bg,fg,ac,su=p['background'],p['foreground'],p['accent'],p['surface'];colors=p['colors']
+  # All palettes complete before touching any live consumer. Palette state commits last.
+  gtk='\n'.join(f'@define-color {k} {v};' for k,v in [('background',bg),('foreground',fg),('cursor',ac),('bar-outline',ac if id=='golden-era' else 'transparent')]+[(f'color{i}',v) for i,v in enumerate(colors)])+'\n'
+  write(CONFIG/'waybar/wallust/colors-waybar.css',gtk);write(CONFIG/'swaync/wallust/colors-wallust.css',gtk)
+  frame=f'window#waybar {{ background: alpha(#17120d,0.92); color: #ebdbb2; border-radius: 12px; border: 1px solid {ac}; box-shadow: inset 0 0 0 2px #17120d, inset 0 0 0 3px alpha({ac},0.45); }}\n' if id=='golden-era' else 'window#waybar { border-radius: 5px; border: none; box-shadow: none; }\n'
++ if p.get('light') and id!='golden-era':
++  # The stock stylesheet has a translucent black background. Override only
++  # light palettes, retaining the exact dark and Golden Era appearances.
++  frame=f'@define-color main-color {fg};\nwindow#waybar {{ background: alpha({bg},0.94); color: {fg}; border-radius: 5px; border: 1px solid alpha({fg},0.12); box-shadow: none; }}\n#workspaces button.active {{ color: {fg}; background-color: alpha({ac},0.12); border-radius: 4px; }}\n'
+  if id=='golden-era':frame+=f'#window, #tray, #custom-menu, #custom-power, #clock, #demo, #control-center {{ background: alpha({ac},0.20); color: #ebdbb2; }}\n#workspaces {{ background: alpha({ac},0.12); }}\n'
+  write(CONFIG/'waybar/wallust/preset.css',frame)
+  props={'background':bg,'foreground':fg,'background-color':bg,'border-color':ac}
+@@ -183,7 +198,9 @@
+   result=run(['swaync-client','-rs'],timeout=2)
+   if not result or result.returncode:
+    print('Notification palette saved; SwayNC not reloaded (will apply on restart).',file=sys.stderr)
+-  # Waybar watches CSS and imported palettes; avoid rebuilding modules on every theme.
++  # Trigger the primary stylesheet watcher after atomically replacing imports.
++  waybar_style=CONFIG/'waybar/style.css'
++  if waybar_style.is_file():os.utime(waybar_style,None)
+  # Reload only Kitty instances launched with this Hyprlust configuration.
+  if not os.environ.get('HYPRLUST_NO_RELOAD') and not os.environ.get('HYPRLUST_TEST'):
+   reload_hyprlust_kitty()
