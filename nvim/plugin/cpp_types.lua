@@ -174,40 +174,55 @@ local function clean_forwarders(fs,after,target)
   local target_text=after[target] or (fs[target] and fs[target].s)
   local once=target_text and has_pragma(info(target,target_text))
   for p,old in pairs(fs) do all[p]=after[p] and info(p,after[p]) or old end
-  for p,f in pairs(all) do
-    if p~=target and after[p] and forwarding(f,target) then
-      if not f.guard and not has_pragma(f) then
-        after[p]='#pragma once\n\n'..after[p]; all[p]=info(p,after[p])
-      end
-      -- Traditional guards define observable macros; preserve their include.
-      if once and not all[p].guard then transparent[p]=true end
-    end
-  end
-  -- Bypass forwarding-only old includes iff an unconditional direct Types.h
-  -- include already occurs at/before that point. Otherwise replace in place
-  -- (don't move declarations before an unrelated include).
   local cleanup={}
-  for p,f in pairs(all) do
-    if p~=target and not transparent[p] and f.valid then
-      local seen=false; local edits={}
-      for n in (f.guard or f.root):iter_children() do
-        if n:type()=='preproc_include' then
-          local dest=resolve_include(f,n)
-          if dest==target then seen=true
-          elseif transparent[dest] then
+  local paths=vim.fn.sort(vim.tbl_keys(all))
+  -- A forwarding chain may become transparent only after an earlier link
+  -- has been bypassed. Each pass removes an obsolete link; stop at the fixed
+  -- point and never bypass guard macros or a non-once destination.
+  for _=1,#paths+1 do
+    for _,p in ipairs(paths) do
+      local f=all[p]
+      if p~=target and after[p] and forwarding(f,target) then
+        if not f.guard and not has_pragma(f) then
+          after[p]='#pragma once\n\n'..after[p]; all[p]=info(p,after[p])
+        end
+        if once and not all[p].guard then transparent[p]=true end
+      end
+    end
+    local changed=false
+    for _,p in ipairs(paths) do
+      local f=all[p]
+      if p~=target and not transparent[p] and f.valid then
+        local seen,inserted=false,false
+        local edits={}
+        for n in (f.guard or f.root):iter_children() do
+          if n:type()=='preproc_include' then
+            local dest=resolve_include(f,n)
             local a,b=span(n)
             local line=f.s:sub(a+1,b)
-            -- Preserve inline comments, trailing text, nontrivial directives.
-            if line:match('^#%s*include%s+"[^"]+"[ \t]*\n?$') then
+            local exact=line:match('^#%s*include%s+"[^"]+"[ \t]*\n?$')~=nil
+            if dest==target then
+              -- A replacement at the earlier forwarding edge already
+              -- includes the once-only target. Drop the exact later duplicate.
+              if once and inserted and exact then
+                edits[#edits+1]={a,b,''}
+              end
+              seen=true
+            elseif transparent[dest] and exact then
               local replacement=seen and '' or '#include "'..rel(p,target)..'"'..(line:sub(-1)=='\n' and '\n' or '')
-              edits[#edits+1]={a,b,replacement}; seen=true
+              edits[#edits+1]={a,b,replacement}
+              if not seen then inserted=true end
+              seen=true
               cleanup[#cleanup+1]=p..': bypassed '..vim.fs.basename(dest)..' (forwarding only)'
             end
           end
         end
+        if #edits>0 then
+          after[p]=apply_edits(f.s,edits); all[p]=info(p,after[p]); changed=true
+        end
       end
-      if #edits>0 then after[p]=apply_edits(f.s,edits) end
     end
+    if not changed then break end
   end
   return cleanup
 end
