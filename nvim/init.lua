@@ -5128,7 +5128,24 @@ vim.keymap.set({ "n", "x", "o" }, "s", function()
     require("flash").jump()
 end, { desc = "Flash Jump" })
 -- lspsaga
-vim.keymap.set("n", "K", "<cmd>Lspsaga hover_doc<CR>", { desc = "Hover (Lspsaga)" })
+vim.keymap.set("n", "K", vim.lsp.buf.hover, { desc = "Hover documentation" })
+vim.keymap.set("n", "<leader>sF", function()
+    vim.lsp.buf.definition({ on_list = function(list)
+        local locations, seen = {}, {}
+        for _, item in ipairs(list.items or {}) do
+            local file = item.filename or (item.bufnr and vim.api.nvim_buf_get_name(item.bufnr))
+            if file and file ~= "" then
+                local location = vim.fn.fnamemodify(file, ":.") .. ":" .. tostring(item.lnum or 1)
+                if not seen[location] then
+                    seen[location] = true
+                    locations[#locations + 1] = location
+                end
+            end
+        end
+        vim.notify(#locations > 0 and table.concat(locations, "\n") or "No definition location found", vim.log.levels.INFO, { title = "Definition location", timeout = 5000 })
+    end })
+end, { desc = "Show definition file (no jump)" })
+vim.keymap.set("n", "<leader>ra", ":CppTypes ", { desc = "Choose C++ types (Tab complete)" })
 vim.keymap.set("n", "<leader>ca", "<cmd>Lspsaga code_action<CR>", { desc = "Code Action" })
 -- Map line diagnostics to <leader>sl instead of overriding <leader>sd
 vim.keymap.set("n", "<leader>sl", "<cmd>Lspsaga show_line_diagnostics<CR>", { desc = "Line Diagnostics" })
