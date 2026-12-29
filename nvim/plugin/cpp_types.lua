@@ -411,8 +411,156 @@ function M.apply(plan)
   for p in pairs(plan.after) do local b=vim.fn.bufnr(p); if b>=0 and vim.api.nvim_buf_is_loaded(b) then vim.cmd('checktime '..b) end end
   return backup
 end
+-- A separate, bounded clangd session with the attached client's project
+-- configuration. No live diagnostics are reused and no editor buffer is edited.
+-- The second version is checked with every proposed removal, in memory.
+local function with_clangd(config, path, source, callback)
+  local cmd={}
+  local original=config.cmd
+  if type(original)~='table' or not original[1] or not vim.fs.basename(original[1]):match('^clangd[%d%-%.]*$') then
+    fail('Expected a standard clangd command; no safe include-cleanup session started.')
+  end
+  local skip=false
+  for _,arg in ipairs(original) do
+    if skip then skip=false
+    elseif arg=='-j' or arg=='--jobs' then skip=true
+    elseif not arg:match('^%-%-?background%-index') and not arg:match('^%-j=') and not arg:match('^%-j%d+$')
+        and not arg:match('^%-%-jobs=') and not arg:match('^%-%-?log=') then cmd[#cmd+1]=arg end
+  end
+  vim.list_extend(cmd,{'--background-index=false','-j=1','--log=error'})
+  local uri=vim.uri_from_fname(path)
+  local diagnostics,initialized,exited,stopped={},false,false,false
+  local params={processId=vim.fn.getpid(),rootUri=vim.uri_from_fname(config.root_dir),
+    workspaceFolders={{uri=vim.uri_from_fname(config.root_dir),name=vim.fs.basename(config.root_dir)}},
+    capabilities={textDocument={publishDiagnostics={versionSupport=true}}},
+    initializationOptions=vim.deepcopy(config.init_options or {})}
+  -- Honour project-specific compilation database selection from the user's
+  -- normal client configuration (including any before_init hook).
+  if config.before_init then config.before_init(params,vim.deepcopy(config)) end
+  local rpc=vim.lsp.rpc.start(cmd,{
+    notification=function(method,result)
+      if method=='textDocument/publishDiagnostics' and result.uri==uri and type(result.version)=='number' then
+        diagnostics[result.version]=result.diagnostics or {}
+      end
+    end,
+    on_exit=function() exited=true end,
+  },{cwd=config.cmd_cwd or config.root_dir,env=config.cmd_env,detached=false})
+  local function wait_for(predicate,desc)
+    if not vim.wait(5000,function() return exited or predicate() end,20) or exited then fail('clangd did not provide fresh '..desc..'; no removal preview.') end
+  end
+  local function close()
+    if not rpc.is_closing() then
+      rpc.request('shutdown',nil,function() rpc.notify('exit',nil); stopped=true end)
+      vim.wait(300,function() return stopped or exited end,10)
+      if not rpc.is_closing() then rpc.terminate() end
+    end
+  end
+  local ok,result=pcall(function()
+    local sent=rpc.request('initialize',params,function(err,res) initialized=not err and res~=nil end)
+    if not sent then fail('Could not initialize clangd.') end
+    wait_for(function() return initialized end,'initialization')
+    rpc.notify('initialized',{})
+    if type(config.settings)=='table' and next(config.settings) then rpc.notify('workspace/didChangeConfiguration',{settings=config.settings}) end
+    rpc.notify('textDocument/didOpen',{textDocument={uri=uri,languageId='cpp',version=1,text=source}})
+    wait_for(function() return diagnostics[1]~=nil end,'diagnostics for original source')
+    return callback(diagnostics[1],function(revised)
+      rpc.notify('textDocument/didChange',{textDocument={uri=uri,version=2},
+        contentChanges={{text=revised}},wantDiagnostics=true})
+      wait_for(function() return diagnostics[2]~=nil end,'diagnostics for revised source')
+      return diagnostics[2]
+    end)
+  end)
+  close()
+  if not ok then fail(result) end
+  return result
+end
+local function is_unused(d)
+  return d.source=='clangd' and d.code=='unused-includes'
+end
+local function no_errors(ds)
+  for _,d in ipairs(ds) do if d.severity==1 or d.severity==nil then return false end end
+  return true
+end
+local function safe_macros(f)
+  local ok=true
+  walk(f.root,function(n)
+    local t=n:type()
+    if (t=='preproc_if' or t=='preproc_ifdef' or t=='preproc_elif' or t=='preproc_else' or t=='preproc_def' or t=='preproc_function_def' or t=='preproc_call')
+        and not (f.guard and n:id()==f.guard:id())
+        and not (f.guard_define and n:id()==f.guard_define:id())
+        and not pragma_once(f,n) then ok=false end
+  end)
+  return ok
+end
+local function safe_header(path,fs,active)
+  if active[path] then return true end
+  active[path]=true
+  local f=fs[path]
+  if not f or not is_header(path) or not f.valid or not safe_macros(f) then return false end
+  local safe=true
+  walk(f.root,function(n)
+    if n:type()=='preproc_include' then
+      local to=resolve_include(f,n)
+      if to and not safe_header(to,fs,active) then safe=false end
+    end
+  end)
+  return safe
+end
+local function cleanup_plan(root,path,config)
+  local fs=scan(root)
+  local f=fs[path]; if not f or is_header(path) or not f.valid then fail('Open a saved, parseable C++ source file in the Git project (headers are not automatically cleaned).') end
+  if not safe_macros(f) then fail('Conditional compilation or macro directives present; review includes manually.') end
+  local observed={}
+  for p,file in pairs(fs) do
+    if dirty(p) then fail('Save project buffers before checking includes.') end
+    observed[p]=file.s
+  end
+  return with_clangd(config,path,f.s,function(ds,recheck)
+    if not no_errors(ds) then fail('clangd reports compilation errors; no include cleanup is safe.') end
+    local unused={}
+    for _,d in ipairs(ds) do
+      if is_unused(d) and d.range and d.range.start and d.range['end'] and d.range.start.line==d.range['end'].line then
+        unused[d.range.start.line]=true
+      end
+    end
+    local edits,cleaned={},{}
+    for n in f.root:iter_children() do
+      if n:type()=='preproc_include' then
+        local row=n:start(); local a,b=span(n); local line=f.s:sub(a+1,b)
+        local to=resolve_include(f,n)
+        -- Require an exact, unambiguous quoted project header and a clean
+        -- directive line. Keep comments, system/angle includes, macros and
+        -- paths that cannot be proved to resolve within this project.
+        if unused[row] and to and fs[to] and is_header(to) and fs[to].valid
+            and safe_header(to,fs,{}) and line:match('^#%s*include%s+"[^"]+"[ \t]*\n?$') then
+          edits[#edits+1]={a,b,''}; cleaned[#cleaned+1]='clangd unused-includes: '..vim.fs.basename(to)
+        end
+      end
+    end
+    if #edits==0 then return {root=root,target=path,before={},after={},names={'Unused includes'},skipped={'No safe clangd-reported unused project includes.'},count=0,observed=observed,cleanup={}} end
+    local revised=apply_edits(f.s,edits)
+    if parse(revised):has_error() then fail('Revised source did not parse; no cleanup suggested.') end
+    local checked=recheck(revised)
+    if not no_errors(checked) then fail('Removing the includes introduced clangd errors; no cleanup suggested.') end
+    local old={}
+    local function key(d) return tostring(d.code)..'\31'..tostring(d.message) end
+    for _,d in ipairs(ds) do if not is_unused(d) then local k=key(d); old[k]=(old[k] or 0)+1 end end
+    for _,d in ipairs(checked) do
+      if not is_unused(d) then local k=key(d); if not old[k] or old[k]==0 then fail('Removing the includes introduced new clangd diagnostics; no cleanup suggested.') end; old[k]=old[k]-1 end
+    end
+    for p,contents in pairs(observed) do if dirty(p) or read(p)~=contents then fail('Project changed during clangd check; run the command again.') end end
+    return {root=root,target=path,before={[path]=f.s},after={[path]=revised},names={'Unused includes'},skipped={},count=1,observed=observed,cleanup=cleaned}
+  end)
+end
+M.cleanup_plan=cleanup_plan
+
+local ui_ns=vim.api.nvim_create_namespace('cpp-types-ui')
+local function highlight(b,row,group)
+  local line=vim.api.nvim_buf_get_lines(b,row-1,row,false)[1] or ''
+  vim.api.nvim_buf_set_extmark(b,ui_ns,row-1,0,{end_col=#line,hl_group=group,priority=150})
+end
 local function show(plan)
-  local lines={'CPP Types — '..table.concat(plan.names,', '),'Target: '..plan.target,'Files: '..plan.count,'','  Press a to apply, q to cancel. Review and build afterwards.',''}
+  local lines={'CPP Types  /  Preview','Selected: '..table.concat(plan.names,', '),'Target: '..plan.target,'Files: '..plan.count,'','  a  apply all changes     q  cancel','  Review the diff and build afterwards.',''}
   for _,s in ipairs(plan.cleanup or {}) do lines[#lines+1]='Cleanup: '..s end
   for _,s in ipairs(plan.skipped) do lines[#lines+1]='Skipped: '..s end
   for _,p in ipairs(vim.fn.sort(vim.tbl_keys(plan.after))) do
@@ -420,10 +568,21 @@ local function show(plan)
     local d=vim.diff(plan.before[p] or '',plan.after[p],{result_type='unified',ctxlen=3}); vim.list_extend(lines,vim.split(d,'\n',{plain=true}))
   end
   local b=vim.api.nvim_create_buf(false,true); vim.api.nvim_buf_set_lines(b,0,-1,false,lines); vim.bo[b].filetype='diff'; vim.bo[b].modifiable=false; vim.bo[b].bufhidden='wipe'; vim.cmd('botright new'); vim.api.nvim_win_set_buf(0,b)
+  highlight(b,1,'Title'); highlight(b,2,'Directory'); highlight(b,6,'Comment'); highlight(b,7,'Comment')
   vim.keymap.set('n','q','<cmd>close<cr>',{buffer=b,silent=true}); vim.keymap.set('n','a',function()
     if plan.count==0 then vim.notify('No compatible changes',vim.log.levels.INFO); return end
-    vim.ui.select({'Apply','Cancel'},{prompt='Apply '..plan.count..' file changes?'},function(choice) if choice~='Apply' then return end; local ok,res=pcall(M.apply,plan); if ok then vim.notify('Types.h updated. Backup: '..res); if vim.api.nvim_buf_is_valid(b) then vim.api.nvim_buf_delete(b,{force=true}) end else vim.notify(res,vim.log.levels.ERROR) end end)
+    vim.ui.select({'Apply','Cancel'},{prompt='Apply '..plan.count..' file changes?'},function(choice) if choice~='Apply' then return end; local ok,res=pcall(M.apply,plan); if ok then vim.notify('C++ files updated. Backup: '..res); if vim.api.nvim_buf_is_valid(b) then vim.api.nvim_buf_delete(b,{force=true}) end else vim.notify(res,vim.log.levels.ERROR) end end)
   end,{buffer=b,desc='Apply reviewed changes'})
+end
+function M.run_cleanup()
+  local path=vim.api.nvim_buf_get_name(0); local root=vim.fs.root(0,{'.git'})
+  if not root then vim.notify('Open a C++ file in a Git project',vim.log.levels.ERROR); return end
+  local clients=vim.lsp.get_clients({bufnr=0,name='clangd'})
+  if #clients~=1 then vim.notify('Exactly one attached clangd client is required for unused-include cleanup.',vim.log.levels.WARN); return end
+  local config=clients[1].config
+  if type(config.root_dir)~='string' then vim.notify('clangd has no project root.',vim.log.levels.WARN); return end
+  local ok,plan=pcall(cleanup_plan,vim.fs.normalize(root),path,config)
+  if ok then show(plan) else vim.notify(plan,vim.log.levels.WARN) end
 end
 function M.run(names)
   local root=vim.fs.root(0,{'.git'}); if not root then vim.notify('Open a file in a Git C++ project',vim.log.levels.ERROR); return end
@@ -436,7 +595,9 @@ function M.run_suggestions()
   for _,b in ipairs(vim.api.nvim_list_bufs()) do if vim.api.nvim_buf_is_loaded(b) and vim.bo[b].modified and vim.api.nvim_buf_get_name(b):sub(1,#root+1)==root..'/' then vim.notify('Save project buffers before scanning.',vim.log.levels.WARN); return end end
   local ok,audit=pcall(M.suggest,root)
   if not ok then vim.notify(audit,vim.log.levels.ERROR); return end
-  local lines={'CPP Types — dependency suggestions','Enter: toggle suggestion · a: preview selected changes · q: cancel','No files are written until you confirm the diff.',''}
+  local lines={'CPP Types  /  Dependency suggestions',
+    '  Enter  toggle     A  select all     N  clear     a  preview     q  cancel',
+    'Selected: 0 / '..#audit.suggestions,'','SHARED TYPES'}
   local selected,rows={},{}
   for _,item in ipairs(audit.suggestions) do
     rows[#lines+1]=item
@@ -445,19 +606,36 @@ function M.run_suggestions()
     for _,edge in ipairs(item.links) do lines[#lines+1]='      include: '..edge end
   end
   if #audit.suggestions==0 then lines[#lines+1]='No safe shared-type candidates found.' end
-  lines[#lines+1]=''; lines[#lines+1]='Observed include cycles (review manually; edges are not deleted merely because of a cycle):'
+  lines[#lines+1]=''; local cycles_title=#lines+1; lines[#lines+1]='INCLUDE CYCLES  /  review manually (not automatically deleted)'
   if #audit.cycles==0 then lines[#lines+1]='  None found.' end
   for _,cycle in ipairs(audit.cycles) do local paths={}; for _,p in ipairs(cycle) do paths[#paths+1]=rel(root..'/dummy',p) end; lines[#lines+1]='  '..table.concat(paths,' -> ') end
   local b=vim.api.nvim_create_buf(false,true); vim.api.nvim_buf_set_lines(b,0,-1,false,lines); vim.bo[b].modifiable=false; vim.bo[b].bufhidden='wipe'
   vim.cmd('botright new'); vim.api.nvim_win_set_buf(0,b)
   vim.keymap.set('n','q','<cmd>close<cr>',{buffer=b,silent=true})
-  vim.keymap.set('n','<CR>',function()
-    local row=vim.api.nvim_win_get_cursor(0)[1]; local item=rows[row]; if not item then return end
-    selected[row]=not selected[row]; vim.bo[b].modifiable=true
-    local line=vim.api.nvim_buf_get_lines(b,row-1,row,false)[1]
-    vim.api.nvim_buf_set_lines(b,row-1,row,false,{(selected[row] and '[x]' or '[ ]')..line:sub(4)})
+  local function refresh()
+    local count=0; vim.bo[b].modifiable=true
+    vim.api.nvim_buf_clear_namespace(b,ui_ns,0,-1)
+    for row,item in pairs(rows) do
+      if selected[row] then count=count+1 end
+      local line=vim.api.nvim_buf_get_lines(b,row-1,row,false)[1]
+      vim.api.nvim_buf_set_lines(b,row-1,row,false,{(selected[row] and '[x]' or '[ ]')..line:sub(4)})
+      highlight(b,row,selected[row] and 'DiagnosticOk' or 'Directory')
+    end
+    vim.api.nvim_buf_set_lines(b,2,3,false,{'Selected: '..count..' / '..#audit.suggestions})
+    highlight(b,1,'Title'); highlight(b,2,'Comment'); highlight(b,3,'Comment'); highlight(b,5,'Title'); highlight(b,cycles_title,'DiagnosticWarn')
     vim.bo[b].modifiable=false
+  end
+  refresh()
+  vim.keymap.set('n','<CR>',function()
+    local row=vim.api.nvim_win_get_cursor(0)[1]; if not rows[row] then return end
+    selected[row]=not selected[row]; refresh()
   end,{buffer=b,desc='Toggle suggestion'})
+  vim.keymap.set('n','A',function()
+    for row in pairs(rows) do selected[row]=true end; refresh()
+  end,{buffer=b,desc='Select all suggestions'})
+  vim.keymap.set('n','N',function()
+    selected={}; refresh()
+  end,{buffer=b,desc='Clear selected suggestions'})
   vim.keymap.set('n','a',function()
     local names={}; for row,on in pairs(selected) do if on then for _,n in ipairs(rows[row].names) do names[n]=true end end end
     if not next(names) then vim.notify('Select at least one suggestion first.',vim.log.levels.INFO); return end
@@ -468,6 +646,7 @@ function M.run_suggestions()
 end
 function M.setup()
   vim.api.nvim_create_user_command('CppTypes',function(o) M.run(o.fargs) end,{nargs='*',complete=M.complete,desc='Preview shared C++ Types.h extraction'})
+  vim.api.nvim_create_user_command('CppTypesCleanIncludes',function() M.run_cleanup() end,{desc='Preview clangd-proven unused local includes in current source'})
   vim.api.nvim_create_user_command('CppTypesSuggest',function() M.run_suggestions() end,{desc='Review shared-type and include dependency suggestions'})
   vim.api.nvim_create_user_command('CppTypeMove',function(o) M.run(#o.fargs>0 and o.fargs or {vim.fn.expand('<cword>')}) end,{nargs='*',complete=M.complete,desc='Move named C++ types into Types.h'})
   vim.keymap.set('n','<leader>rt','<cmd>CppTypes<cr>',{desc='Consolidate duplicate C++ types'})
