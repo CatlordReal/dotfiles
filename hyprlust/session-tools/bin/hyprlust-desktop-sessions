@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Switch to, or explicitly end, one inactive graphical login on this seat."""
+import os, subprocess, sys, time
+
+FIELDS=('Id','User','Class','Type','Desktop','Seat','Leader','TimestampMonotonic','Active','State')
+IDENTITY=FIELDS[:-2]
+
+def run(args,timeout=5,**kwargs):
+    return subprocess.run(args,text=True,capture_output=True,timeout=timeout,**kwargs)
+
+def get_session(sid):
+    r=run(['loginctl','show-session',sid]+[x for f in FIELDS for x in ('-p',f)])
+    if r.returncode:return None
+    return dict(line.split('=',1) for line in r.stdout.splitlines() if '=' in line)
+
+def sessions():
+    r=run(['loginctl','list-sessions','--no-legend'])
+    if r.returncode:raise RuntimeError('Could not list login sessions')
+    found=[get_session(line.split()[0]) for line in r.stdout.splitlines() if line.split()]
+    return [s for s in found if s and s.get('User')==str(os.getuid()) and s.get('Class')=='user' and s.get('Type') in ('wayland','x11') and s.get('Seat') and s.get('State')!='closing']
+
+def eligible(all_sessions):
+    active=[s for s in all_sessions if s.get('Active')=='yes']
+    if len(active)!=1:raise RuntimeError('Could not uniquely identify the active graphical session')
+    current=active[0]
+    others=[s for s in all_sessions if s.get('Id')!=current.get('Id') and s.get('Seat')==current.get('Seat') and s.get('Active')=='no' and s.get('State')=='online']
+    return current,others
+
+def same(a,b):return a is not None and b is not None and all(a.get(k)==b.get(k) for k in IDENTITY)
+
+def still_safe(old_current,old_target,all_sessions):
+    try:current,others=eligible(all_sessions)
+    except RuntimeError:return False
+    return same(current,old_current) and any(same(s,old_target) for s in others)
+
+def label(s):return f"{s.get('Desktop') or s['Type']} (session {s['Id']})"
+
+def choose(prompt,options):
+    r=run(['rofi','-dmenu','-i','-no-custom','-format','i','-p',prompt],timeout=None,input='\n'.join(options)+'\n')
+    if r.returncode:return None
+    try:n=int(r.stdout.strip())
+    except ValueError:return None
+    return n if 0<=n<len(options) else None
+
+def notify(message):
+    try:run(['notify-send','Desktop Sessions',message])
+    except (OSError,subprocess.SubprocessError):pass
+
+def repair_notifications(current,target):
+    # Only after the target session is gone, current is still active, and no
+    # other session of that desktop remains. Do not touch unrelated apps.
+    now=sessions();live,others=eligible(now)
+    if not same(live,current) or any(s.get('Desktop')==target.get('Desktop') for s in now):return
+    desktop=live.get('Desktop','').lower();old=target.get('Desktop','').lower()
+    if desktop=='hyprland' and old in ('kde','plasma'):
+        run(['systemctl','--user','stop','plasma-plasmashell.service'])
+        owner=run(['busctl','--user','status','org.freedesktop.Notifications'])
+        if 'Comm=swaync\n' not in owner.stdout:
+            run(['systemctl','--user','reset-failed','swaync.service'])
+            run(['systemctl','--user','start','swaync.service'],timeout=10)
+    elif desktop in ('kde','plasma') and old=='hyprland':
+        run(['systemctl','--user','stop','swaync.service'])
+        run(['systemctl','--user','start','plasma-plasmashell.service'],timeout=10)
+
+def main():
+    current,others=eligible(sessions())
+    if '--list' in sys.argv:
+        print('Current: '+label(current));print('\n'.join('Inactive: '+label(s) for s in others));return
+    if not others:
+        choose('Desktop Sessions',['No other inactive graphical session']);return
+    actions=[(action,s) for s in others for action in ('Switch to','End')]
+    selected=choose('Desktop Sessions',[f'{a} {label(s)}' for a,s in actions])
+    if selected is None:return
+    action,target=actions[selected]
+    if action=='End':
+        if choose('Close other session? Unsaved work there will be lost.',['Cancel',f'End {label(target)}'])!=1:return
+    # Re-read the seat after the confirmation; a changed or active session is never terminated.
+    if not still_safe(current,target,sessions()):raise RuntimeError('Session changed; no action taken')
+    command='activate' if action=='Switch to' else 'terminate-session'
+    r=run(['loginctl',command,target['Id']],timeout=10)
+    if r.returncode:raise RuntimeError(r.stderr.strip() or 'Session action failed')
+    if action=='End':
+        for _ in range(20):
+            if get_session(target['Id']) is None:break
+            time.sleep(.25)
+        else:raise RuntimeError('Other session still closing; try again later')
+        repair_notifications(current,target)
+        notify(f'Closed {label(target)}; this desktop is unchanged.')
+if __name__=='__main__':
+    try:main()
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+        notify(str(exc));print(str(exc),file=sys.stderr);sys.exit(1)

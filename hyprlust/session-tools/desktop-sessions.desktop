@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Desktop Sessions
+Comment=Switch to or close another inactive desktop session
+Exec=hyprlust-desktop-sessions
+Icon=system-switch-user
+Type=Application
+Categories=System;Settings;
+Terminal=false

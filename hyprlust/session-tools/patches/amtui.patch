@@ -1,0 +1,10 @@
+--- a/.local/bin/amtui
++++ b/.local/bin/amtui
+@@ -1,3 +1,7 @@
+ #!/bin/sh
+ export AMTUI_CHROME="${AMTUI_CHROME:-$HOME/.cache/vibez/chrome/opt/google/chrome/chrome}"
++# Bundled Chrome's Qt 5 build has xcb but not Wayland. Limit this to amtui.
++case "${XDG_CURRENT_DESKTOP:-}" in
++    Hyprland|hyprland) if [ -n "${DISPLAY:-}" ]; then export QT_QPA_PLATFORM=xcb; fi ;;
++esac
+ exec "$HOME/.local/lib/amtui/amtui" "$@"

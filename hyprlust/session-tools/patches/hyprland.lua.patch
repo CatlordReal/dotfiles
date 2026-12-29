@@ -1,0 +1,11 @@
+--- a/.config/hypr/hyprland.lua
++++ b/.config/hypr/hyprland.lua
+@@ -65,6 +65,8 @@
+ -- Preserve upstream Hyprlust shortcuts; additions use unused combinations.
+ exec('SUPER + Return','hyprlust-terminal','Terminal')
+ exec('SUPER + D','rofi -show drun','Application launcher')
++exec('SUPER + C','hyprlust-chatgpt','Open or focus ChatGPT')
++exec('SUPER + ALT + P','hyprlust-desktop-sessions','Desktop sessions')
+ exec('SUPER + T','thunar','File manager')
+ exec('SUPER + SHIFT + Return','hyprlust-action scratchpad','Drop-down terminal')
+ exec('SUPER + Z','hyprlust-action zoom','Toggle magnification')

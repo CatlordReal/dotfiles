@@ -1,0 +1,28 @@
+--- a/.local/bin/hyprlust-theme
++++ b/.local/bin/hyprlust-theme
+@@ -173,17 +173,22 @@
+  if not from_nvim:
+   write(HOME/'.local/state/nvim/color_theme.txt',p['nvim']+'\n')
+   if p['nvim'].startswith('catppuccin-'):write(HOME/'.local/state/nvim/catppuccin_flavour.txt',p['nvim'].split('-',1)[1]+'\n')
++ errors=[]
+  if os.environ.get('HYPRLAND_INSTANCE_SIGNATURE') and not os.environ.get('HYPRLUST_NO_RELOAD'):
+-  errors=[]
+-  for command in [['hyprctl','eval',lua],['hyprctl','eval',f'hl.env("GTK_THEME","{gtk_name}")'],['swaync-client','-rs'],['hyprlust-wallpaper',p['wallpaper']]]:
++  for command in [['hyprctl','eval',lua],['hyprctl','eval',f'hl.env("GTK_THEME","{gtk_name}")'],['hyprlust-wallpaper',p['wallpaper']]]:
+    result=run(command)
+    if not result or result.returncode:errors.append(command[0]+': '+((result.stderr or result.stdout).strip() if result else 'unavailable'))
++  # Notifications are optional; the CSS is already saved for the next start.
++  # Bound an unavailable daemon so it cannot interrupt the rest of the palette.
++  result=run(['swaync-client','-rs'],timeout=2)
++  if not result or result.returncode:
++   print('Notification palette saved; SwayNC not reloaded (will apply on restart).',file=sys.stderr)
+   # Waybar watches CSS and imported palettes; avoid rebuilding modules on every theme.
+-  if errors:raise RuntimeError('Palette saved; live reload incomplete: '+'; '.join(errors))
+  # Reload only Kitty instances launched with this Hyprlust configuration.
+  if not os.environ.get('HYPRLUST_NO_RELOAD') and not os.environ.get('HYPRLUST_TEST'):
+   reload_hyprlust_kitty()
+   run(['hyprlust-cursor',str(CURRENT/'theme.json'),'--quiet'])
++ if errors:raise RuntimeError('Palette saved; live reload incomplete: '+'; '.join(errors))
+  if not quiet:print(p['name'])
+ 
+ def main():
