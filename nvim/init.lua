@@ -3662,7 +3662,7 @@ vim.lsp.config["lua_ls"] = {
     capabilities = cmp_caps,
     settings = { Lua = { diagnostics = { globals = { "vim", "Snacks" } } } },
 }
-vim.lsp.config["clangd"] = { capabilities = cmp_caps }
+vim.lsp.config["clangd"] = { capabilities = cmp_caps, cmd = require("dotfiles_clangd").cmd, before_init = require("dotfiles_clangd").before_init }
 vim.lsp.config["pyright"] = {
     capabilities = cmp_caps,
     settings = {
@@ -5260,7 +5260,7 @@ vim.keymap.set("n", "gt", vim.lsp.buf.type_definition, { desc = "Go to Type Defi
 -----------------------------------------------------------
 
 -- 1) clangd: keep defaults for a normal (less noisy) diagnostics profile
-vim.lsp.config["clangd"] = { capabilities = cmp_caps }
+vim.lsp.config["clangd"] = { capabilities = cmp_caps, cmd = require("dotfiles_clangd").cmd, before_init = require("dotfiles_clangd").before_init }
 
 -- 2) LSP "Quick Fix" (only) + apply-first helper
 -- Shows only quickfix actions (when servers provide them).
