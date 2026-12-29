@@ -2,6 +2,7 @@
 -- :CppTypes                     scan identical duplicate definitions
 -- :CppTypes Point Machine Route move named definitions (including singletons)
 -- :CppTypeMove                  move the type named under the cursor
+-- :CppTypesSuggest              audit shared types and include relationships
 -- Preview: a to apply (second confirmation), q to cancel. Backups in stdpath('state').
 -- Git project only; ignores ignored/generated files. Existing Types.h maintained.
 -- Intentionally refuses conflicting/scoped/conditional/dependent definitions it
@@ -42,7 +43,7 @@ local function apply_edits(s,edits)
 end
 local function guard(root,s)
   -- Accept only a conventional whole-file #ifndef/#define guard, not arbitrary conditional compilation.
-  local nodes={}; for n in root:iter_children() do if n:named() and n:type()~='comment' then nodes[#nodes+1]=n end end
+  local nodes={}; for n in root:iter_children() do if n:named() and n:type()~='comment' and not (n:type()=='preproc_call' and text(n,s):match('^#%s*pragma%s+once%s*$')) then nodes[#nodes+1]=n end end
   if #nodes~=1 or nodes[1]:type()~='preproc_ifdef' then return nil end
   local n=nodes[1]; local name=field(n,'name'); if not name then return nil end
   local v=text(name,s); local raw=text(n,s)
@@ -136,6 +137,80 @@ local function insert_include(f,target)
   local p=include_pos(f); if p>0 and f.s:sub(p,p)~='\n' then line='\n'..line end
   return {p,p,line..'\n'}
 end
+local function resolve_include(f, n)
+  local node=field(n,'path'); local raw=node and text(node,f.s)
+  local inc=raw and raw:match('^"([^"]+)"$')
+  if inc then return vim.fs.normalize(vim.fs.dirname(f.path)..'/'..inc) end
+end
+local function is_header(p)
+  return vim.tbl_contains({'h','hh','hpp','hxx'},p:match('%.([^.]+)$'))
+end
+local function pragma_once(f,n)
+  return n:type()=='preproc_call' and text(n,f.s):match('^#%s*pragma%s+once%s*$')~=nil
+end
+local function has_pragma(f)
+  for n in f.root:iter_children() do if pragma_once(f,n) then return true end end
+  return false
+end
+-- Only headers whose entire content is a guard, comments, and a direct
+-- forwarding include are transparent. Anything else can contribute macros,
+-- declarations, transitive headers, or side effects; retain its include.
+local function forwarding(f,target)
+  if not is_header(f.path) or not f.valid then return false end
+  local includes=0
+  for n in (f.guard or f.root):iter_children() do
+    if n:named() and n:type()~='comment' and not pragma_once(f,n)
+        and not (f.guard_define and n:id()==f.guard_define:id()) then
+      if n:type()~='preproc_include' or resolve_include(f,n)~=target then return false end
+      includes=includes+1
+    end
+  end
+  return includes==1
+end
+local function clean_forwarders(fs,after,target)
+  local all,transparent={},{}
+  -- Bypassing a once-only wrapper must not introduce a second evaluation of
+  -- a destination controlled by an externally undefinable guard macro.
+  local target_text=after[target] or (fs[target] and fs[target].s)
+  local once=target_text and has_pragma(info(target,target_text))
+  for p,old in pairs(fs) do all[p]=after[p] and info(p,after[p]) or old end
+  for p,f in pairs(all) do
+    if p~=target and after[p] and forwarding(f,target) then
+      if not f.guard and not has_pragma(f) then
+        after[p]='#pragma once\n\n'..after[p]; all[p]=info(p,after[p])
+      end
+      -- Traditional guards define observable macros; preserve their include.
+      if once and not all[p].guard then transparent[p]=true end
+    end
+  end
+  -- Bypass forwarding-only old includes iff an unconditional direct Types.h
+  -- include already occurs at/before that point. Otherwise replace in place
+  -- (don't move declarations before an unrelated include).
+  local cleanup={}
+  for p,f in pairs(all) do
+    if p~=target and not transparent[p] and f.valid then
+      local seen=false; local edits={}
+      for n in (f.guard or f.root):iter_children() do
+        if n:type()=='preproc_include' then
+          local dest=resolve_include(f,n)
+          if dest==target then seen=true
+          elseif transparent[dest] then
+            local a,b=span(n)
+            local line=f.s:sub(a+1,b)
+            -- Preserve inline comments, trailing text, nontrivial directives.
+            if line:match('^#%s*include%s+"[^"]+"[ \t]*\n?$') then
+              local replacement=seen and '' or '#include "'..rel(p,target)..'"'..(line:sub(-1)=='\n' and '\n' or '')
+              edits[#edits+1]={a,b,replacement}; seen=true
+              cleanup[#cleanup+1]=p..': bypassed '..vim.fs.basename(dest)..' (forwarding only)'
+            end
+          end
+        end
+      end
+      if #edits>0 then after[p]=apply_edits(f.s,edits) end
+    end
+  end
+  return cleanup
+end
 local function body_insert(f)
   if not f.guard then return #f.s end
   local _,b=span(f.guard); local before=f.s:sub(1,b); local start=before:match('()\n[ \t]*#%s*endif[^\n]*\n?$'); if not start then fail('Cannot safely append inside Types.h include guard') end
@@ -182,6 +257,64 @@ function M.complete(arglead,cmdline,cursorpos)
     table.sort(out); return out
   end)
   return ok and result or {}
+end
+-- A read-only audit of actual quoted project includes and syntactic type uses.
+-- Each suggestion includes its dependency closure; unsafe definitions are never
+-- offered. Include-cycle reports are diagnostic, not a licence to delete edges.
+function M.suggest(root)
+  root=vim.fs.normalize(root)
+  local fs,groups,unsupported,headers=scan(root)
+  local existing={}; if headers[1] then for _,d in ipairs(fs[headers[1]].defs) do existing[d.name]=true end end
+  local graph,cycles,suggestions={}, {}, {}
+  for p,f in pairs(fs) do
+    graph[p]={}
+    walk(f.root,function(n)
+      if n:type()=='preproc_include' then local to=resolve_include(f,n); if fs[to] then graph[p][to]=true end end
+    end)
+  end
+  local seen,active,stack,cycle_seen={}, {}, {}, {}
+  local function dfs(p)
+    if active[p] then
+      local path,sorted={},{}; for i=active[p],#stack do path[#path+1]=stack[i]; sorted[#sorted+1]=stack[i] end
+      table.sort(sorted); local key=table.concat(sorted,'\31')
+      if not cycle_seen[key] then cycle_seen[key]=true; path[#path+1]=p; cycles[#cycles+1]=path end
+      return
+    end
+    if seen[p] then return end
+    stack[#stack+1]=p; active[p]=#stack
+    for _,to in ipairs(vim.fn.sort(vim.tbl_keys(graph[p]))) do dfs(to) end
+    active[p]=nil; stack[#stack]=nil; seen[p]=true
+  end
+  for _,p in ipairs(vim.fn.sort(vim.tbl_keys(graph))) do dfs(p) end
+
+  for _,name in ipairs(vim.fn.sort(vim.tbl_keys(groups))) do
+    local defs=groups[name]; local used={}; local movable=false
+    for _,d in ipairs(defs) do if d.path~=headers[1] then movable=true end end
+    for p,f in pairs(fs) do if f.refs[name] then used[#used+1]=p end end
+    table.sort(used)
+    if movable and (#defs>1 or #used>1) then
+      local closure,visiting={},{}
+      local function collect(n)
+        if existing[n] and n~=name then return true end
+        if visiting[n] then return false end
+        if closure[n] then return true end
+        if not groups[n] or unsupported_reason(n,fs,groups,unsupported) then return false end
+        visiting[n]=true
+        for dep in pairs(groups[n][1].deps) do if dep~=n and not collect(dep) then return false end end
+        visiting[n]=nil; closure[n]=true; return true
+      end
+      if collect(name) then
+        local names=vim.fn.sort(vim.tbl_keys(closure)); local links={}
+        local defining={}; for _,d in ipairs(defs) do defining[d.path]=true end
+        for _,p in ipairs(used) do
+          for to in pairs(graph[p]) do if defining[to] and p~=to then links[#links+1]=rel(root..'/dummy',p)..' -> '..rel(root..'/dummy',to) end end
+        end
+        table.sort(links)
+        suggestions[#suggestions+1]={name=name,names=names,uses=used,links=links,duplicates=#defs>1}
+      end
+    end
+  end
+  return {root=root,suggestions=suggestions,cycles=cycles}
 end
 function M.plan(root,names)
   root=vim.fs.normalize(root); local fs,groups,unsupported,headers=scan(root)
@@ -239,16 +372,21 @@ function M.plan(root,names)
         local prefix=#inc>0 and ((top>0 and old:sub(top,top)~='\n' and '\n' or '')..table.concat(inc,'\n')..'\n') or ''
         if pos==top then he={{pos,pos,prefix..append}} else he={{pos,pos,append}}; if #inc>0 then he[#he+1]={top,top,prefix} end end
         body=apply_edits(old,he)
-        if not f.guard and not old:match('#%s*pragma%s+once') then body='#pragma once\n\n'..body end
+        if not f.guard and not has_pragma(f) then body='#pragma once\n\n'..body end
       end
     end
-    if f and not f.guard and not body:match('#%s*pragma%s+once') then body='#pragma once\n\n'..body end
+    if f and not f.guard and not has_pragma(info(target,body)) then body='#pragma once\n\n'..body end
     if parse(body):has_error() then fail('Generated Types.h could not be parsed') end
     if body~=old then before[target]=f and old or false; after[target]=body end
   end
+  local cleanup={}
+  if next(moved) then
+    cleanup=clean_forwarders(fs,after,target)
+    for p in pairs(after) do if p~=target and before[p]==nil then before[p]=fs[p].s end end
+  end
   for p,s in pairs(after) do if (not fs[p] or fs[p].valid) and parse(s):has_error() then fail('Generated syntax could not be parsed: '..p) end; count=count+1 end
   local observed={}; for p,f in pairs(fs) do observed[p]=f.s end
-  return {root=root,target=target,before=before,after=after,names=order,skipped=skipped,count=count,observed=observed}
+  return {root=root,target=target,before=before,after=after,names=order,skipped=skipped,count=count,observed=observed,cleanup=cleanup}
 end
 local function dirty(p)
   local b=vim.fn.bufnr(p); return b>=0 and vim.api.nvim_buf_is_loaded(b) and vim.bo[b].modified
@@ -275,6 +413,7 @@ function M.apply(plan)
 end
 local function show(plan)
   local lines={'CPP Types — '..table.concat(plan.names,', '),'Target: '..plan.target,'Files: '..plan.count,'','  Press a to apply, q to cancel. Review and build afterwards.',''}
+  for _,s in ipairs(plan.cleanup or {}) do lines[#lines+1]='Cleanup: '..s end
   for _,s in ipairs(plan.skipped) do lines[#lines+1]='Skipped: '..s end
   for _,p in ipairs(vim.fn.sort(vim.tbl_keys(plan.after))) do
     lines[#lines+1]=''; lines[#lines+1]='--- '..p
@@ -291,8 +430,45 @@ function M.run(names)
   for _,b in ipairs(vim.api.nvim_list_bufs()) do if vim.api.nvim_buf_is_loaded(b) and vim.bo[b].modified and vim.api.nvim_buf_get_name(b):sub(1,#root+1)==root..'/' then vim.notify('Save project buffers before scanning.',vim.log.levels.WARN); return end end
   local ok,res=pcall(M.plan,root,names); if ok then show(res) else vim.notify(res,vim.log.levels.ERROR) end
 end
+function M.run_suggestions()
+  local root=vim.fs.root(0,{'.git'})
+  if not root then vim.notify('Open a file in a Git C++ project',vim.log.levels.ERROR); return end
+  for _,b in ipairs(vim.api.nvim_list_bufs()) do if vim.api.nvim_buf_is_loaded(b) and vim.bo[b].modified and vim.api.nvim_buf_get_name(b):sub(1,#root+1)==root..'/' then vim.notify('Save project buffers before scanning.',vim.log.levels.WARN); return end end
+  local ok,audit=pcall(M.suggest,root)
+  if not ok then vim.notify(audit,vim.log.levels.ERROR); return end
+  local lines={'CPP Types — dependency suggestions','Enter: toggle suggestion · a: preview selected changes · q: cancel','No files are written until you confirm the diff.',''}
+  local selected,rows={},{}
+  for _,item in ipairs(audit.suggestions) do
+    rows[#lines+1]=item
+    lines[#lines+1]='[ ] '..item.name..'  ('..(item.duplicates and 'duplicates' or 'shared type')..', '..#item.uses..' files; move '..table.concat(item.names,', ')..')'
+    for _,p in ipairs(item.uses) do lines[#lines+1]='      '..rel(root..'/dummy',p) end
+    for _,edge in ipairs(item.links) do lines[#lines+1]='      include: '..edge end
+  end
+  if #audit.suggestions==0 then lines[#lines+1]='No safe shared-type candidates found.' end
+  lines[#lines+1]=''; lines[#lines+1]='Observed include cycles (review manually; edges are not deleted merely because of a cycle):'
+  if #audit.cycles==0 then lines[#lines+1]='  None found.' end
+  for _,cycle in ipairs(audit.cycles) do local paths={}; for _,p in ipairs(cycle) do paths[#paths+1]=rel(root..'/dummy',p) end; lines[#lines+1]='  '..table.concat(paths,' -> ') end
+  local b=vim.api.nvim_create_buf(false,true); vim.api.nvim_buf_set_lines(b,0,-1,false,lines); vim.bo[b].modifiable=false; vim.bo[b].bufhidden='wipe'
+  vim.cmd('botright new'); vim.api.nvim_win_set_buf(0,b)
+  vim.keymap.set('n','q','<cmd>close<cr>',{buffer=b,silent=true})
+  vim.keymap.set('n','<CR>',function()
+    local row=vim.api.nvim_win_get_cursor(0)[1]; local item=rows[row]; if not item then return end
+    selected[row]=not selected[row]; vim.bo[b].modifiable=true
+    local line=vim.api.nvim_buf_get_lines(b,row-1,row,false)[1]
+    vim.api.nvim_buf_set_lines(b,row-1,row,false,{(selected[row] and '[x]' or '[ ]')..line:sub(4)})
+    vim.bo[b].modifiable=false
+  end,{buffer=b,desc='Toggle suggestion'})
+  vim.keymap.set('n','a',function()
+    local names={}; for row,on in pairs(selected) do if on then for _,n in ipairs(rows[row].names) do names[n]=true end end end
+    if not next(names) then vim.notify('Select at least one suggestion first.',vim.log.levels.INFO); return end
+    local valid,plan=pcall(M.plan,root,vim.fn.sort(vim.tbl_keys(names)))
+    if not valid then vim.notify(plan,vim.log.levels.ERROR); return end
+    vim.api.nvim_buf_delete(b,{force=true}); show(plan)
+  end,{buffer=b,desc='Preview selected types'})
+end
 function M.setup()
   vim.api.nvim_create_user_command('CppTypes',function(o) M.run(o.fargs) end,{nargs='*',complete=M.complete,desc='Preview shared C++ Types.h extraction'})
+  vim.api.nvim_create_user_command('CppTypesSuggest',function() M.run_suggestions() end,{desc='Review shared-type and include dependency suggestions'})
   vim.api.nvim_create_user_command('CppTypeMove',function(o) M.run(#o.fargs>0 and o.fargs or {vim.fn.expand('<cword>')}) end,{nargs='*',complete=M.complete,desc='Move named C++ types into Types.h'})
   vim.keymap.set('n','<leader>rt','<cmd>CppTypes<cr>',{desc='Consolidate duplicate C++ types'})
   vim.keymap.set('n','<leader>rT','<cmd>CppTypeMove<cr>',{desc='Move C++ type under cursor'})
