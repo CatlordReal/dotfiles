@@ -5143,6 +5143,7 @@ vim.keymap.set("n", "<leader>sF", function()
 end, { desc = "Show definition file (no jump)" })
 vim.keymap.set("n", "<leader>ra", ":CppTypes ", { desc = "Choose C++ types (Tab complete)" })
 vim.keymap.set("n", "<leader>rS", "<cmd>CppTypesSuggest<cr>", { desc = "Suggest C++ type refactors" })
+vim.keymap.set("n", "<leader>rI", "<cmd>CppTypesCleanIncludes<cr>", { desc = "Preview unused C++ includes" })
 vim.keymap.set("n", "<leader>ca", "<cmd>Lspsaga code_action<CR>", { desc = "Code Action" })
 -- Map line diagnostics to <leader>sl instead of overriding <leader>sd
 vim.keymap.set("n", "<leader>sl", "<cmd>Lspsaga show_line_diagnostics<CR>", { desc = "Line Diagnostics" })
