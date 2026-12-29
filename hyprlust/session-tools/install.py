@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
 PATCHES={'.local/bin/hyprlust-theme':'hyprlust-theme.patch','.local/bin/amtui':'amtui.patch','.config/hypr/hyprland.lua':'hyprland.lua.patch'}
-FILES={'.local/bin/hyprlust-chatgpt':('bin/hyprlust-chatgpt',0o755),'.local/bin/hyprlust-desktop-sessions':('bin/hyprlust-desktop-sessions',0o755),'.local/share/applications/desktop-sessions.desktop':('desktop-sessions.desktop',0o644)}
+FILES={'.local/bin/hyprlust-chatgpt':('bin/hyprlust-chatgpt',0o755),'.local/bin/hyprlust-desktop-sessions':('bin/hyprlust-desktop-sessions',0o755),'.local/share/applications/desktop-sessions.desktop':('desktop-sessions.desktop',0o644),'.local/share/color-schemes/CatppuccinLatteLavender.colors':('plasma/CatppuccinLatteLavender.colors',0o644)}
 
 def patched(target,delta):
     if target.is_symlink() or not target.is_file():raise RuntimeError(f'Expected existing regular file: {target}')

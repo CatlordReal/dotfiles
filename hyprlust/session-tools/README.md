@@ -13,3 +13,5 @@ python3 hyprlust/session-tools/install.py
 - Apple Music TUI uses the bundled Chromium Qt X11 backend in Hyprland. Firefox and all other applications are unaffected.
 
 Use **Log out**, rather than switching users, to avoid retaining an unwanted previous session. The session menu never terminates the active desktop. The installer backs up changed files, refuses divergent configuration and doesn't restart the session.
+
+- Includes the official [Catppuccin KDE Latte Lavender](https://github.com/catppuccin/kde) colour scheme from commit `6606b5179cfc1e9ba5c3b6b70e15c468e2dddca2`; installation does not apply it. Its upstream licence is included.
