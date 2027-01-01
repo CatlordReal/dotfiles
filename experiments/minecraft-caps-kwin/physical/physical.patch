@@ -1,0 +1,205 @@
+--- a/src/keyboard_input.cpp
++++ b/src/keyboard_input.cpp
+@@ -7,6 +7,20 @@
+     SPDX-License-Identifier: GPL-2.0-or-later
+ */
+ #include "keyboard_input.h"
++#include "backends/libinput/device.h"
++#include "wayland/clientconnection.h"
++#include "wayland/surface.h"
++#include "x11window.h"
++#include <QCoreApplication>
++#include <QFile>
++#include <QFileInfo>
++#include <linux/input-event-codes.h>
++#include <sys/pidfd.h>
++#include <poll.h>
++#include <unistd.h>
++#include "caps_policy.h"
++#include "effect/effecthandler.h"
++#include "core/session.h"
+ 
+ #include "config-kwin.h"
+ 
+@@ -41,6 +55,97 @@
+ namespace KWin
+ {
+ 
++// SPDX-License-Identifier: GPL-2.0-or-later
++namespace {
++using namespace MinecraftCaps;
++Pair seatCaps;
++struct Life {
++    int fd;
++    explicit Life(int pid) : fd(pid > 1 ? pidfd_open(pid, 0) : -1) {}
++    ~Life() { if (fd >= 0) close(fd); }
++    Life(const Life &) = delete;
++    bool alive() const {
++        pollfd event{fd, POLLIN, 0};
++        return fd >= 0 && poll(&event, 1, 0) == 0;
++    }
++};
++int launcherParent(int pid)
++{
++    QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
++    if (!stat.open(QFile::ReadOnly)) return -1;
++    const auto record = stat.read(4096);
++    const auto i = record.lastIndexOf(')');
++    return i < 0 ? -1 : record.mid(i+2).split(' ').value(1).toInt();
++}
++QString procPath(int pid, const QString &item)
++{
++    return QFileInfo(QStringLiteral("/proc/%1/").arg(pid) + item).symLinkTarget();
++}
++bool admitCaps(Window *window, InputDevice *device)
++{
++    Evidence e{};
++    auto *server = waylandServer();
++    auto *surface = server->seat()->focusedKeyboardSurface();
++    e.unlocked = !server->isScreenLocked();
++    e.sameFocus = window && window == workspace()->activeWindow() && surface && window->surface() == surface;
++    if (!e.sameFocus || !e.unlocked) return false;
++    e.normalWindow = window->isNormalWindow() && !window->isMinimized();
++    e.noGrab = (!kwinApp()->inputMethod() || !kwinApp()->inputMethod()->keyboardGrab())
++        && (!effects || !effects->hasKeyboardGrab()) && !workspace()->moveResizeWindow()
++        && !input()->isSelectingWindow();
++    if (!e.normalWindow || !e.noGrab) return false;
++    const int pid = window->pid();
++    Life child(pid);
++    if (!child.alive()) return false;
++    const auto java = procPath(pid, QStringLiteral("exe"));
++    if (java.isEmpty()) return false;
++    // X11Window::pid uses the X server's XRes local client PID in 6.8.3.
++    e.peerVerified = qobject_cast<X11Window *>(window) ||
++        (surface->client()->processId() == pid && surface->client()->executablePath() == java);
++    if (!e.peerVerified) return false;
++    const int parent = launcherParent(pid);
++    Life owner(parent);
++    if (!owner.alive()) return false;
++    const auto cwd = procPath(pid, QStringLiteral("cwd"));
++    const auto launcher = procPath(parent, QStringLiteral("exe"));
++    if (cwd.isEmpty() || launcher.isEmpty()) return false;
++#ifdef CAPS_ISOLATED_WITNESS
++    // This binary is for an empty private seat only. Production contains no synthetic admission.
++    e.nativeSource = !device && QCoreApplication::arguments().contains(QStringLiteral("--virtual"))
++        && input()->devices().isEmpty() && qEnvironmentVariable("WAYLAND_DISPLAY") == QStringLiteral("caps-private");
++    e.optedIn = pid == qApp->property("capsPrivatePid").toLongLong();
++    e.launcher = parent == getpid() && launcher == QCoreApplication::applicationFilePath();
++    e.profile = cwd == QStringLiteral("/home/test");
++    e.runtime = java == qEnvironmentVariable("CAPS_TEST_CLIENT");
++#else
++    e.nativeSource = kwinApp()->session() && kwinApp()->session()->isActive() && device && qobject_cast<LibInput::Device *>(device) && device->isKeyboard()
++        && device->sysPath().startsWith(QStringLiteral("/sys/devices/"))
++        && !device->sysPath().contains(QStringLiteral("/virtual/"))
++        && device->isEnabled() && input()->devices().contains(device)
++        && !QCoreApplication::arguments().contains(QStringLiteral("--virtual"));
++    e.optedIn = qEnvironmentVariable("KWIN_MC_CAPS_OPT_IN") == QStringLiteral("6.8.3");
++    e.launcher = launcher == QStringLiteral("/usr/bin/prismlauncher");
++    // Only exact absolute directory + JVM pairs supplied to this compositor at login.
++    const auto pairs = qEnvironmentVariable("KWIN_MC_CAPS_PAIRS");
++    if (pairs.size() > 4096 || !e.nativeSource || !e.optedIn || !e.launcher) return false;
++    for (const auto &line : pairs.split(QLatin1Char('\n'))) {
++        const auto fields = line.split(QLatin1Char('\t'));
++        if (fields.size() != 2 || !fields[0].startsWith(QLatin1Char('/')) ||
++            !fields[0].endsWith(QStringLiteral("/minecraft")) ||
++            !fields[1].startsWith(QLatin1Char('/')) || !fields[1].endsWith(QStringLiteral("/bin/java"))) continue;
++        if (cwd == fields[0] && java == fields[1]) {
++            e.profile = e.runtime = true;
++            break;
++        }
++    }
++#endif
++    e.liveProcess = child.alive() && owner.alive() && launcherParent(pid) == parent
++        && procPath(pid, QStringLiteral("exe")) == java && procPath(pid, QStringLiteral("cwd")) == cwd
++        && procPath(parent, QStringLiteral("exe")) == launcher && child.alive() && owner.alive();
++    return e.eligible();
++}
++}
++
+ class KeyStateChangedSpy : public InputEventSpy
+ {
+ public:
+@@ -169,6 +274,15 @@
+     connect(m_keyRepeatSpy.get(), &KeyboardRepeat::keyRepeat, this,
+             std::bind(&KeyboardInputRedirection::processKey, this, std::placeholders::_1, KeyboardKeyState::Repeated, std::placeholders::_2, nullptr));
+ 
++    connect(m_input, &InputRedirection::hasKeyboardChanged, this, [this](bool available) {
++        if (!available && seatCaps.scoped && m_inited) {
++            seatCaps.scoped = false;
++            m_pressedKeys.removeOne(KEY_CAPSLOCK);
++            m_filteredKeys.removeOne(KEY_CAPSLOCK);
++            waylandServer()->seat()->notifyKeyboardKey(KEY_CAPSLOCK, KeyboardKeyState::Released,
++                                                     waylandServer()->display()->nextSerial());
++        }
++    });
+     connect(workspace(), &QObject::destroyed, this, [this] {
+         m_inited = false;
+     });
+@@ -283,15 +397,49 @@
+         return;
+     }
+ 
++    if (key == KEY_CAPSLOCK && seatCaps.scoped) {
++#ifdef CAPS_ISOLATED_WITNESS
++        const bool sameStream = !device;
++#else
++        const bool sameStream = qobject_cast<LibInput::Device *>(device) != nullptr;
++#endif
++        if (seatCaps.rejectWhileHeld(state == KeyboardKeyState::Released ?
++                MinecraftCaps::Edge::Up : MinecraftCaps::Edge::Repeat, sameStream)) return;
++    }
+     m_keyRepeatSpy->keyboardKey(key, state, time);
+ 
+     if (!waylandServer()->isKeyboardShortcutsInhibited()) {
+         const bool ret = kwinApp()->a11yManager()->processKey(key, state, time);
+         if (ret) {
++            if (key == KEY_CAPSLOCK && seatCaps.scoped && state == KeyboardKeyState::Released) {
++                seatCaps.scoped = false;
++                m_pressedKeys.removeOne(key);
++                m_filteredKeys.removeOne(key);
++                // Balance the already delivered press without dispatching a new shortcut.
++                waylandServer()->seat()->notifyKeyboardKey(key, state, waylandServer()->display()->nextSerial());
++            }
+             return;
+         }
+     }
+ 
++    bool skipLock = false;
++    if (key == KEY_CAPSLOCK) {
++        const auto edge = state == KeyboardKeyState::Pressed ? MinecraftCaps::Edge::Down :
++            state == KeyboardKeyState::Released ? MinecraftCaps::Edge::Up : MinecraftCaps::Edge::Repeat;
++        const bool held = m_pressedKeys.contains(key);
++        const bool candidate = edge == MinecraftCaps::Edge::Down && !held &&
++#ifdef CAPS_ISOLATED_WITNESS
++            !device &&
++#else
++            device && qEnvironmentVariableIsSet("KWIN_MC_CAPS_OPT_IN") &&
++#endif
++            m_xkb->state() && m_xkb->toKeysym(key) == XKB_KEY_Caps_Lock && !m_xkb->shouldKeyRepeat(key) &&
++            admitCaps(pickFocus(), device);
++        const auto action = seatCaps.decide(edge, held, candidate);
++        if (action == MinecraftCaps::Action::Ignore) return;
++        skipLock = action == MinecraftCaps::Action::DeliverWithoutLock;
++        if (skipLock && edge == MinecraftCaps::Edge::Down) addFilteredKey(key);
++    }
+     if (state == KeyboardKeyState::Pressed) {
+         if (!m_pressedKeys.contains(key)) {
+             m_pressedKeys.append(key);
+@@ -301,7 +449,7 @@
+     }
+ 
+     const quint32 previousLayout = m_xkb->currentLayout();
+-    if (state != KeyboardKeyState::Repeated) {
++    if (!skipLock && state != KeyboardKeyState::Repeated) {
+         m_xkb->updateKey(key, state);
+     }
+ 
+@@ -314,7 +462,7 @@
+         .key = m_xkb->toQtKey(keySym, key, globalShortcutsModifiers ? Qt::ControlModifier : Qt::KeyboardModifiers()),
+         .nativeScanCode = key,
+         .nativeVirtualKey = keySym,
+-        .text = m_xkb->toString(m_xkb->currentKeysym()),
++        .text = skipLock ? QString() : m_xkb->toString(m_xkb->currentKeysym()),
+         .modifiers = m_xkb->modifiers(),
+         .modifiersRelevantForGlobalShortcuts = m_xkb->modifiersRelevantForGlobalShortcuts(key),
+         .timestamp = time,
