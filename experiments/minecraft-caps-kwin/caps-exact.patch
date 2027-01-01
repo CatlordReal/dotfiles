@@ -1,0 +1,61 @@
+--- a/src/keyboard_input.cpp
++++ b/src/keyboard_input.cpp
+@@ -7,6 +7,13 @@
+     SPDX-License-Identifier: GPL-2.0-or-later
+ */
+ #include "keyboard_input.h"
++#include "wayland/clientconnection.h"
++#include "wayland/surface.h"
++#include <QCoreApplication>
++#include <QFileInfo>
++#include <poll.h>
++#include "x11window.h"
++#include <linux/input-event-codes.h>
+ 
+ #include "config-kwin.h"
+ 
+@@ -283,6 +290,35 @@
+         return;
+     }
+ 
++    // Virtual-seat experiment only. Accept a dedicated test executable, never a title.
++    static bool scopedCaps = false;
++    bool skipLock = false;
++    if (key == KEY_CAPSLOCK && !device && QCoreApplication::arguments().contains(QStringLiteral("--virtual"))
++        && qEnvironmentVariable("WAYLAND_DISPLAY") == QStringLiteral("caps-private") && input()->devices().isEmpty()) {
++        if (state == KeyboardKeyState::Pressed) {
++            if (m_pressedKeys.contains(key) && scopedCaps) {
++                return;
++            }
++            auto *focused = waylandServer()->seat()->focusedKeyboardSurface();
++            auto *window = pickFocus();
++            const auto expected = qEnvironmentVariable("CAPS_TEST_CLIENT");
++            const auto allowedPid = QCoreApplication::instance()->property("capsPrivatePid").toLongLong();
++            const auto lease = QCoreApplication::instance()->property("capsPrivateFd");
++            pollfd lifetime{lease.isValid() ? lease.toInt() : -1, POLLIN, 0};
++            scopedCaps = lifetime.fd >= 0 && poll(&lifetime, 1, 0) == 0 && window && window->pid() == allowedPid
++                && !waylandServer()->isScreenLocked() && focused && window && window->surface() == focused
++                && !expected.isEmpty() && window->pid() > 0
++                && (qobject_cast<X11Window *>(window)
++                        ? QFileInfo(QStringLiteral("/proc/%1/exe").arg(window->pid())).canonicalFilePath() == expected
++                        : focused->client()->processId() == window->pid() && focused->client()->executablePath() == expected);
++        }
++        skipLock = scopedCaps;
++        if (state == KeyboardKeyState::Released) {
++            scopedCaps = false;
++        } else if (state == KeyboardKeyState::Repeated && skipLock) {
++            return;
++        }
++    }
+     m_keyRepeatSpy->keyboardKey(key, state, time);
+ 
+     if (!waylandServer()->isKeyboardShortcutsInhibited()) {
+@@ -301,7 +337,7 @@
+     }
+ 
+     const quint32 previousLayout = m_xkb->currentLayout();
+-    if (state != KeyboardKeyState::Repeated) {
++    if (state != KeyboardKeyState::Repeated && !skipLock) {
+         m_xkb->updateKey(key, state);
+     }
+ 
